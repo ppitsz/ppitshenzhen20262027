@@ -391,7 +391,7 @@ export default function Home() {
                 </section>
                 
                 {/*              NEWS SECTION                  */}
-                <section className="bg-[#7E0C0E] py-16 px-4 md:px-8 font-montserrat border-t border-white/10">
+                <section className="bg-[#7E0C0E] py-16 px-4 md:px-8 font-montserrat border-t border-b border-white/10">
                     <div className="max-w-7xl mx-auto">
                         {/* Section Header with Navigation Link to /news */}
                         <div className="flex flex-col items-center mb-12 relative">
