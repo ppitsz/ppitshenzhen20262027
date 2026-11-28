@@ -105,13 +105,13 @@ export default function loadAllFormsPage(){
                     const status = attendedForms.includes(form.id)
                         ? "attended"
                         : submittedForms.includes(form.id)
-                        ? (form.allowMultiSub && !form.isClosed ? "resubmit" : "submitted")
+                        ? ((form.allowMultiSub && !form.isClosed) ? "resubmit" : "submitted")
                         : form.isClosed
                         ? "closed"
                         : "open";
 
                     // Single-submit form with e-tickets: submitted users can open their ticket
-                    const showMyTicket = status === "submitted" && form.ticket?.enabled && !form.allowMultiSub;
+                    const showMyTicket = (status === "attended" || status === "submitted") && form.ticket?.enabled === true;
 
                     const buttonDisabled = status != "open" && status != "resubmit" && !showMyTicket && !admin;
                     const buttonStyle = {
