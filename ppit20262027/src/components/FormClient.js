@@ -50,6 +50,11 @@ export default function FormClient({ form }) {
             setFormSubmitted(true);
           }
 
+          // Coming back from "View my response for this ticket": reopen the ticket list instead of a blank form
+          if (multi && already && form.ticket?.enabled && new URLSearchParams(window.location.search).get("tickets") === "1") {
+            setShowTickets(true);
+          }
+
           if (formSnap.exists() && formSnap.data().isClosed === true) {
             setFormClosed(true);
           }

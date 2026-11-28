@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import QRCode from "react-qr-code";
-import { ArrowLeft, AlertCircle, CheckCircle, Clock, RefreshCw } from "lucide-react";
+import Link from "next/link";
+import { ArrowLeft, AlertCircle, CheckCircle, Clock, RefreshCw, FileText } from "lucide-react";
 import { auth } from "../lib/firebase";
 import { coverThumbUrl } from "../lib/tickets/cover";
 
@@ -40,7 +41,7 @@ function Field({ label, value }) {
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /* One issued ticket: the pass itself, its PDF download and its email status. */
-function TicketPass({ ticket, event, cover, label, error, downloading, resending, resendDisabled, onDownload, onResend }) {
+function TicketPass({ ticket, formId, event, cover, label, error, downloading, resending, resendDisabled, onDownload, onResend }) {
   return (
     <div>
       <div className="bg-white rounded-2xl shadow-2xl">
@@ -88,6 +89,17 @@ function TicketPass({ ticket, event, cover, label, error, downloading, resending
             <p className="mt-2 text-xs text-gray-500 text-center">Show this QR at the entrance. Valid for one entry only.</p>
           )}
         </div>
+
+        {ticket.responseId && (
+          <div className="px-6 pb-6">
+            <Link
+              href={`/form/${encodeURIComponent(formId)}/tickets/${encodeURIComponent(ticket.responseId)}`}
+              className="flex items-center justify-center gap-2 w-full py-2.5 rounded-lg border border-[#7E0C0E] text-[#7E0C0E] text-sm font-semibold hover:bg-[#7E0C0E] hover:text-white transition-colors duration-200"
+            >
+              <FileText size={16} /> View my response for this ticket
+            </Link>
+          </div>
+        )}
       </div>
 
       <button
@@ -257,6 +269,7 @@ export default function TicketCard({ formId, heading, onBack, onSubmitAnother })
                 <TicketPass
                   key={ticket.code}
                   ticket={ticket}
+                  formId={formId}
                   event={event}
                   cover={cover}
                   label={tickets.length > 1 ? ` · ${i + 1} OF ${tickets.length}` : ""}

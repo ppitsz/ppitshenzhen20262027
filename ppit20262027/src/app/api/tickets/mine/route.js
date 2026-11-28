@@ -75,8 +75,11 @@ export async function POST(req) {
             ticket.code === resendCode
               ? await resendTicket(snap.ref, ticket, event)
               : { emailStatus: ticket.emailStatus, emailError: null };
+          // Tickets issued before responseId was stored can only be matched when the user has one response.
+          const responseId = ticket.responseId || (responses.size === 1 ? responses.docs[0].id : null);
           return {
             code: ticket.code,
+            responseId,
             qrPayload: ticketQrPayload(ticket.code),
             name: ticket.name,
             email: ticket.email,
