@@ -8,6 +8,7 @@ import { doc, getDoc, setDoc, updateDoc, arrayUnion, onSnapshot } from "firebase
 import Header from "@/components/Header";
 import LoadingScreen from "@/components/LoadingScreen";
 import InterviewStage from "@/components/interview-booking/InterviewStage";
+import { openPrivateMedia, privateMediaPath, uploadMedia } from "@/services/media";
 
 export default function RecruitmentPage() {
     const router = useRouter();
@@ -279,32 +280,8 @@ export default function RecruitmentPage() {
         return Object.keys(errors).length === 0;
     };
 
-    const uploadFileToCloudinary = async (file, fileType) => {
-        const formData = new FormData();
-        formData.append("file", file);
-        formData.append(
-            "upload_preset",
-            process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET_OPREC
-        );
-        formData.append("public_id", `${user.uid}_${fileType}_${Date.now()}`);
-
-        const res = await fetch(
-            `https://api.cloudinary.com/v1_1/${process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME}/auto/upload`,
-            {
-                method: "POST",
-                body: formData,
-            }
-        );
-
-        if (!res.ok) {
-            const errorData = await res.json();
-            console.error("Cloudinary error:", errorData);
-            throw new Error(errorData.error?.message || "Upload failed");
-        }
-
-        const data = await res.json();
-        return data.secure_url;
-    };
+    const uploadApplicationFile = async (file, fileType) =>
+        (await uploadMedia(file, "oprec_documents", { fileType })).url;
 
     const downloadTestDocument = () => {
         const cloudinaryUrl = 'https://res.cloudinary.com/dfcheu2em/raw/upload/v1788020245/TEMPLATE_TES_TERTULIS_26_27.docx';
@@ -362,8 +339,8 @@ export default function RecruitmentPage() {
 
         try {
             const [statementUrl, cvUrl] = await Promise.all([
-                uploadFileToCloudinary(formData.statementFile, 'statement'),
-                uploadFileToCloudinary(formData.cvFile, 'cv')
+                uploadApplicationFile(formData.statementFile, 'statement'),
+                uploadApplicationFile(formData.cvFile, 'cv')
             ]);
 
             const candidateId = await getNextCandidateId(formData.firstChoice);
@@ -427,7 +404,7 @@ export default function RecruitmentPage() {
 
         setTestSubmitting(true);
         try {
-            const testUrl = await uploadFileToCloudinary(testFile, 'test');
+            const testUrl = await uploadApplicationFile(testFile, 'test');
 
             const appRef = doc(db, "applications", user.uid);
             await updateDoc(appRef, {
@@ -903,7 +880,14 @@ export default function RecruitmentPage() {
                         </p>
                         {applicationData.testUrl && (
                             <button
-                                onClick={() => window.open(applicationData.testUrl, '_blank')}
+                                onClick={() => {
+                                    const { testUrl } = applicationData;
+                                    if (privateMediaPath(testUrl)) {
+                                        openPrivateMedia(testUrl, 'written-test.pdf').catch((error) => alert(error.message));
+                                    } else {
+                                        window.open(testUrl, '_blank', 'noopener,noreferrer');
+                                    }
+                                }}
                                 className="mt-3 text-blue-600 hover:text-blue-800 text-sm font-medium underline"
                             >
                                 View Your Submission

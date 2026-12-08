@@ -6,7 +6,7 @@ import { useState } from 'react';
 import RecipientSelector from './RecipientSelector';
 import ContentEditor from './ContentEditor';
 import SchedulePicker from './SchedulePicker';
-import { uploadFileToCloudinary } from '../../services/cloudinary';
+import { uploadMedia } from '../../services/media';
 import { getActiveSignature } from '../../services/emailSignature';
 import Link from 'next/link';
 
@@ -41,20 +41,20 @@ export default function EmailForm({ onSuccess }) {
                 throw new Error('Please select a send time or send now');
             }
 
-            // Upload attachments to Cloudinary
+            // Upload attachments before creating the email record
             let uploadedAttachments = [];
             const attachmentFiles = content.attachmentFiles || [];
 
             if (attachmentFiles.length > 0) {
                 for (const file of attachmentFiles) {
                     try {
-                        const result = await uploadFileToCloudinary(file, 'email-attachments');
+                        const result = await uploadMedia(file, 'email-attachments');
                         uploadedAttachments.push({
                             name: file.name,
                             size: file.size,
                             type: file.type,
-                            cloudinaryUrl: result.url,
-                            publicId: result.publicId,
+                            url: result.url,
+                            storagePath: result.path,
                         });
                     } catch (error) {
                         throw new Error(`Failed to upload ${file.name}: ${error.message}`);
@@ -67,7 +67,7 @@ export default function EmailForm({ onSuccess }) {
                 subject: content.subject,
                 text: content.text,
                 html: content.text.replace(/\n/g, '<br>'),
-                attachments: uploadedAttachments, // Cloudinary URLs stored in Firestore
+                attachments: uploadedAttachments,
             };
 
             //Attach signature (only if HTML is active)
@@ -97,11 +97,7 @@ export default function EmailForm({ onSuccess }) {
                     scheduledTime: sendNow ? null : scheduledTime,
                     sendNow,
                     sendIndividually,
-                    attachmentFiles: uploadedAttachments.map(a => ({
-                        name: a.name,
-                        cloudinaryUrl: a.cloudinaryUrl,
-                        type: a.type,
-                    })),
+                    attachmentFiles: uploadedAttachments,
                 }),
             });
 

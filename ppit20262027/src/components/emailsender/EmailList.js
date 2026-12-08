@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { openPrivateMedia, privateMediaPath } from '@/services/media';
 
 export default function EmailList({ emails, loading }) {
   const [expandedId, setExpandedId] = useState(null);
@@ -107,8 +108,10 @@ export default function EmailList({ emails, loading }) {
   };
 
   // Handle attachment click - open in new tab
-  const handleAttachmentClick = (url) => {
-    if (url) {
+  const handleAttachmentClick = (url, name) => {
+    if (privateMediaPath(url)) {
+      openPrivateMedia(url, name).catch((error) => alert(error.message));
+    } else if (url) {
       window.open(url, '_blank', 'noopener,noreferrer');
     }
   };
@@ -221,7 +224,7 @@ export default function EmailList({ emails, loading }) {
                                   <button
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      handleAttachmentClick(fileUrl);
+                                      handleAttachmentClick(fileUrl, fileName);
                                     }}
                                     className="px-3 py-1 text-xs bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors flex-shrink-0"
                                   >

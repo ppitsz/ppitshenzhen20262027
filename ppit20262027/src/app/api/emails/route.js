@@ -10,6 +10,8 @@ import {
     getEmailWrapper
 } from '../../../services/email';
 import { adminOnly } from '@/lib/email/admin';
+import { mediaObject, mediaUrl } from '@/lib/media/server';
+import { HttpError } from '@/lib/tickets/server';
 
 // Sending to many people individually waits 3 seconds between emails.
 export const maxDuration = 300;
@@ -67,7 +69,7 @@ export async function GET(request) {
 //   - scheduledTime: string | null
 //   - sendNow: boolean
 //   - sendIndividually: boolean
-//   - attachmentFiles: { name, cloudinaryUrl, type }[] (already uploaded)
+//   - attachmentFiles: uploaded Firebase Storage paths or existing attachment URLs
 // Or, to save a birthday template: { type: 'template', templateData }
 // ============================================================
 export async function POST(request) {
@@ -105,13 +107,27 @@ export async function POST(request) {
             );
         }
 
-        // The attachmentFiles are passed from the client with Cloudinary URLs
-        const attachments = attachmentFiles.map(file => ({
-            name: file.name,
-            size: file.size || 0,
-            type: file.type || 'application/octet-stream',
-            cloudinaryUrl: file.cloudinaryUrl,
-            publicId: file.publicId || null,
+        const attachments = await Promise.all(attachmentFiles.map(async file => {
+            if (file.storagePath) {
+                if (typeof file.storagePath !== 'string' || !file.storagePath.startsWith('email-attachments/')) {
+                    throw new HttpError(400, 'Invalid email attachment path.');
+                }
+                const { info } = await mediaObject(file.storagePath);
+                return {
+                    name: info.metadata.original,
+                    size: Number(info.size),
+                    type: info.metadata.originalType || info.contentType || 'application/octet-stream',
+                    storagePath: file.storagePath,
+                    url: mediaUrl(file.storagePath),
+                };
+            }
+            return {
+                name: file.name,
+                size: file.size || 0,
+                type: file.type || 'application/octet-stream',
+                cloudinaryUrl: file.cloudinaryUrl || file.url,
+                publicId: file.publicId || null,
+            };
         }));
 
         const emailContent = {
@@ -154,7 +170,7 @@ export async function POST(request) {
         console.error('POST /api/emails error:', error);
         return NextResponse.json(
             { success: false, error: error.message },
-            { status: 500 }
+            { status: error instanceof HttpError ? error.status : Number(error.code) === 404 ? 404 : 500 }
         );
     }
 }

@@ -2,6 +2,7 @@
 import { useState, useEffect } from "react";
 import { useRouter, useParams } from "next/navigation";
 import { loginPath } from "@/services/auth";
+import { downloadPrivateMediaOnClick } from "@/services/media";
 import { auth, db } from "../../../../../lib/firebase";
 import { onAuthStateChanged } from "firebase/auth";
 import { doc, getDoc, updateDoc, Timestamp, deleteField } from "firebase/firestore";
@@ -565,6 +566,7 @@ export default function ApplicationDetail() {
                 {application.statementUrl ? (
                   <a
                     href={application.statementUrl}
+                    onClick={downloadPrivateMediaOnClick}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-2 text-red-600 hover:text-red-800 font-medium mt-1"
@@ -585,6 +587,7 @@ export default function ApplicationDetail() {
                 {application.cvUrl ? (
                   <a
                     href={application.cvUrl}
+                    onClick={downloadPrivateMediaOnClick}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-2 text-red-600 hover:text-red-800 font-medium mt-1"
@@ -620,6 +623,7 @@ export default function ApplicationDetail() {
                     <div className="flex items-center gap-3">
                       <a
                         href={application.testUrl}
+                        onClick={downloadPrivateMediaOnClick}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-2 text-blue-600 hover:text-blue-800 font-medium"

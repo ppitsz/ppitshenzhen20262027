@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import RichTextEditor from './RichTextEditor';
 import SignatureViewer from './SignatureViewer';
-import { uploadFileToCloudinary } from '@/services/cloudinary';
+import { uploadMedia } from '@/services/media';
 
 export default function SignatureEditor({
     initialData,
@@ -56,21 +56,16 @@ export default function SignatureEditor({
     const uploadPendingImages = async (html) => {
         if (pendingImages.length === 0) return html;
 
-        let updatedHtml = html;
-        const uploadPromises = pendingImages.map(async (imgData) => {
-            try {
-                const result = await uploadFileToCloudinary(imgData.file, 'email-signatures');
-                // Replace local blob URL with Cloudinary URL
-                updatedHtml = updatedHtml.replace(imgData.localUrl, result.url);
-                return { ...imgData, cloudinaryUrl: result.url, uploaded: true };
-            } catch (error) {
-                console.error('Failed to upload image:', error);
-                throw new Error(`Failed to upload image: ${imgData.file.name}`);
-            }
-        });
-
-        await Promise.all(uploadPromises);
-        return updatedHtml;
+        const uploads = await Promise.all(
+            pendingImages.filter(({ localUrl }) => html.includes(localUrl)).map(async ({ file, localUrl }) => {
+                const { url } = await uploadMedia(file, 'email-signatures');
+                return { localUrl, url: new URL(url, window.location.origin).href };
+            })
+        );
+        for (const { localUrl, url } of uploads) {
+            html = html.replaceAll(localUrl, url);
+        }
+        return html;
     };
 
     const handleSave = async () => {

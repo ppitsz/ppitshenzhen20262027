@@ -5,6 +5,7 @@ import { auth } from "../../../../../lib/firebase";
 import { onAuthStateChanged } from "firebase/auth";
 import { useRouter } from "next/navigation";
 import { loginPath } from "@/services/auth";
+import { uploadMedia } from "@/services/media";
 import { doc, getDoc, updateDoc, deleteDoc } from "firebase/firestore";
 import { db } from "../../../../../lib/firebase";
 import { useParams } from "next/navigation";
@@ -438,25 +439,7 @@ export default function FormAdminBuilder() {
       let coverImageUrl = form.coverImage;
 
       if (coverFile) {
-        const formData = new FormData();
-        formData.append("file", coverFile);
-        formData.append("upload_preset", process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET_FORMCOVER);
-        formData.append("folder", "FormCover");
-        formData.append("public_id", `cover_${Date.now()}`);
-
-        const res = await fetch(
-          `https://api.cloudinary.com/v1_1/${process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME}/auto/upload`,
-          { method: "POST", body: formData }
-        );
-
-        if (!res.ok) {
-          const errorData = await res.json();
-          console.error("Cloudinary error:", errorData);
-          throw new Error(errorData.error?.message || "Cover upload failed");
-        }
-
-        const data = await res.json();
-        coverImageUrl = data.secure_url;
+        coverImageUrl = (await uploadMedia(coverFile, "FormCover")).url;
       }
 
       const isEditing = formId && formId !== "new";
@@ -604,21 +587,11 @@ export default function FormAdminBuilder() {
     }
 
     try {
-      const formData = new FormData();
-      formData.append("file", file);
-      formData.append("upload_preset", process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET_FORMCOVER);
-      formData.append("folder", "FormImages");
-
-      const res = await fetch(
-        `https://api.cloudinary.com/v1_1/${process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME}/image/upload`,
-        { method: "POST", body: formData }
-      );
-
-      const data = await res.json();
-      updateQuestion(questionId, "imageUrl", data.secure_url);
+      const { url } = await uploadMedia(file, "FormImages");
+      updateQuestion(questionId, "imageUrl", url);
     } catch (err) {
       console.error(err);
-      alert("Image upload failed");
+      alert(err.message || "Image upload failed");
     }
   };
 

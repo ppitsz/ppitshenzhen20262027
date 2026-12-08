@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import { mediaObject } from "@/lib/media/server";
 
 /*
   Sends one email through PPIT Shenzhen's Gmail (GMAIL_USER / GMAIL_APP_PASSWORD), server only.
@@ -22,15 +23,23 @@ async function downloadAttachments(attachmentFiles = []) {
     const attachments = [];
     for (const file of attachmentFiles) {
         try {
-            const response = await fetch(file.cloudinaryUrl || file.url);
-            if (!response.ok) throw new Error(`Failed to download ${file.name}`);
-            const buffer = await response.arrayBuffer();
+            let content;
+            if (file.storagePath) {
+                if (!file.storagePath.startsWith("email-attachments/")) throw new Error("Invalid attachment path.");
+                const { file: object, info } = await mediaObject(file.storagePath);
+                [content] = await object.bucket.file(object.name, { generation: info.generation }).download();
+            } else {
+                const response = await fetch(file.cloudinaryUrl || file.url);
+                if (!response.ok) throw new Error(`Failed to download ${file.name}`);
+                content = Buffer.from(await response.arrayBuffer());
+            }
             attachments.push({
                 filename: file.name,
-                content: Buffer.from(buffer),
+                content,
                 contentType: file.type || "application/octet-stream",
             });
         } catch (error) {
+            if (file.storagePath) throw new Error(`Failed to download attachment "${file.name}".`, { cause: error });
             console.error(`Failed to download ${file.name}:`, error);
         }
     }

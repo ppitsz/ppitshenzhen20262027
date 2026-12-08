@@ -9,7 +9,7 @@ import {
   holderCodes,
   responseHasTicket,
 } from "@/lib/tickets/server";
-import { eventFromForm, buildTicketFiles } from "@/lib/tickets/assets";
+import { eventFromForm, buildTicketFiles, fetchCover } from "@/lib/tickets/assets";
 import { sendTicketEmail } from "@/lib/tickets/email";
 
 export const maxDuration = 30;
@@ -28,8 +28,9 @@ async function resendTicket(ref, ticket, event) {
     };
   }
   try {
-    const { qrPng, pdf } = await buildTicketFiles(ticket, event);
-    await sendTicketEmail({ to: ticket.email, ticket, event, qrPng, pdf });
+    const cover = await fetchCover(event.coverImage);
+    const { qrPng, pdf } = await buildTicketFiles(ticket, event, cover);
+    await sendTicketEmail({ to: ticket.email, ticket, event, qrPng, pdf, cover });
     await ref.update({ emailStatus: "sent", emailSentAt: FieldValue.serverTimestamp(), emailError: null });
     return { emailStatus: "sent", emailError: null };
   } catch (err) {
