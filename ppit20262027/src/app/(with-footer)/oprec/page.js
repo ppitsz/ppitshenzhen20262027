@@ -9,6 +9,7 @@ import Header from "@/components/Header";
 import LoadingScreen from "@/components/LoadingScreen";
 import InterviewStage from "@/components/interview-booking/InterviewStage";
 import { openPrivateMedia, privateMediaPath, uploadMedia } from "@/services/media";
+import { RECRUITMENT_TEMPLATE } from "@/lib/media/legacy";
 
 export default function RecruitmentPage() {
     const router = useRouter();
@@ -286,8 +287,12 @@ export default function RecruitmentPage() {
     const downloadTestDocument = () => {
         const cloudinaryUrl = 'https://res.cloudinary.com/dfcheu2em/raw/upload/v1788020245/TEMPLATE_TES_TERTULIS_26_27.docx';
 
-        fetch(cloudinaryUrl)
-            .then(response => response.blob())
+        fetch(`/media/${RECRUITMENT_TEMPLATE}`)
+            .then(response => response.ok ? response : fetch(cloudinaryUrl), () => fetch(cloudinaryUrl))
+            .then(response => {
+                if (!response.ok) throw new Error("Template download failed.");
+                return response.blob();
+            })
             .then(blob => {
                 const link = document.createElement('a');
                 const url = URL.createObjectURL(blob);

@@ -25,7 +25,7 @@ async function downloadAttachments(attachmentFiles = []) {
         try {
             let content;
             if (file.storagePath) {
-                if (!file.storagePath.startsWith("email-attachments/")) throw new Error("Invalid attachment path.");
+                if (!/^(email-attachments|emails)\//.test(file.storagePath)) throw new Error("Invalid attachment path.");
                 const { file: object, info } = await mediaObject(file.storagePath);
                 [content] = await object.bucket.file(object.name, { generation: info.generation }).download();
             } else {

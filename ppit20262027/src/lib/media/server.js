@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
 import { getStorage } from "firebase-admin/storage";
 import { adminDb, HttpError, requireAdmin, requireUser } from "@/lib/tickets/server";
+import { isGalleryFolder, RECRUITMENT_TEMPLATE } from "@/lib/media/legacy";
 
 const MiB = 1024 * 1024;
 const CHUNK_SIZE = 3 * MiB;
@@ -26,18 +27,54 @@ function validSegment(value) {
 }
 
 function storageFile(path) {
-  const [folder, name, ...rest] = typeof path === "string" ? path.split("/") : [];
-  if (!Object.hasOwn(POLICIES, folder) || !validSegment(name) || rest.length) {
-    throw new HttpError(404, "File not found.");
+  const parts = typeof path === "string" ? path.split("/") : [];
+  if (!parts.length || !parts.every(validSegment)) throw new HttpError(404, "File not found.");
+  const folder = parts[0];
+  if (parts.length === 2 && Object.hasOwn(POLICIES, folder)) {
+    return { file: bucket().file(path), folder, policy: POLICIES[folder] };
   }
-  return { file: bucket().file(path), folder, policy: POLICIES[folder] };
+  const template = path === RECRUITMENT_TEMPLATE;
+  const gallery = parts.length === 4 && isGalleryFolder(parts.slice(0, -1).join("/"));
+  const legacyEmail = parts.length === 2 && folder === "emails";
+  if (!template && !gallery && !legacyEmail) throw new HttpError(404, "File not found.");
+  return { file: bucket().file(path), folder, policy: { legacy: true, download: template } };
 }
 
 export async function mediaObject(path) {
   const object = storageFile(path);
   const [info] = await object.file.getMetadata();
   if (info.metadata?.schema !== SCHEMA) throw new HttpError(404, "File not found.");
+  if (object.policy.legacy) {
+    if (!info.metadata.cloudinaryAssetId) throw new HttpError(404, "File not found.");
+    object.policy.public = info.metadata.visibility === "public";
+  }
+  if (object.folder === "events" && object.policy.public && info.contentType === "image/heic") {
+    const preview = object.file.bucket.file(path + ".display.jpg");
+    const [previewInfo] = await preview.getMetadata();
+    if (previewInfo.metadata?.schema !== "ppitsz-website-media-variant-v1" ||
+        previewInfo.metadata?.variantOf !== info.metadata.cloudinaryAssetId ||
+        previewInfo.metadata?.originalSha256 !== info.metadata.sourceSha256 ||
+        previewInfo.contentType !== "image/jpeg") {
+      throw new HttpError(404, "Gallery preview not found.");
+    }
+    return { ...object, file: preview, info: previewInfo };
+  }
   return { ...object, info };
+}
+
+export async function listGalleryMedia(folder, pageToken) {
+  if (!isGalleryFolder(folder)) throw new HttpError(404, "Gallery not found.");
+  const prefix = folder + "/";
+  const [files, nextQuery] = await bucket().getFiles({
+    prefix, delimiter: "/", autoPaginate: false, maxResults: 15, pageToken,
+  });
+  return {
+    images: files.filter(({ name, metadata }) =>
+      validSegment(name.slice(prefix.length)) && metadata.metadata?.schema === SCHEMA &&
+      metadata.metadata?.visibility === "public" && metadata.metadata?.cloudinaryAssetId
+    ).map(({ name }) => mediaUrl(name)),
+    nextCursor: nextQuery?.pageToken || null,
+  };
 }
 
 export function publicCoverPath(url) {

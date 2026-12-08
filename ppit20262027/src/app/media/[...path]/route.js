@@ -18,7 +18,7 @@ function byteRange(header, size) {
 async function serve(request, context, head = false) {
   try {
     const { path } = await context.params;
-    if (path.length !== 2 || path.some((part) => part.includes("/"))) {
+    if (!Array.isArray(path) || path.some((part) => part.includes("/"))) {
       throw new HttpError(404, "File not found.");
     }
     const { file, folder, info, policy } = await mediaObject(path.join("/"));
@@ -36,8 +36,8 @@ async function serve(request, context, head = false) {
 
     const size = Number(info.size);
     const type = info.contentType || "application/octet-stream";
-    const inline = policy.public || (folder === "Form" && type.startsWith("image/"));
-    const name = info.metadata.original || path[1];
+    const inline = (policy.public && !policy.download) || (folder === "Form" && type.startsWith("image/"));
+    const name = info.metadata.original || path.at(-1);
     const quotedName = encodeURIComponent(name).replace(/['()*]/g, (char) => "%" + char.charCodeAt(0).toString(16));
     const headers = {
       "Accept-Ranges": "bytes",
@@ -53,10 +53,10 @@ async function serve(request, context, head = false) {
     }
     if (range) {
       headers["Content-Range"] = `bytes ${range.start}-${range.end}/${size}`;
-      headers["Content-Length"] = String(range.end - range.start + 1);
-    } else {
-      headers["Content-Length"] = String(size);
     }
+    // Keep large responses streaming through Vercel's buffered response limit.
+    const length = range ? range.end - range.start + 1 : size;
+    if (head || length <= 4_500_000) headers["Content-Length"] = String(length);
 
     // Pin the read to the generation used for authorization and response headers.
     const source = file.bucket.file(file.name, { generation: info.generation });

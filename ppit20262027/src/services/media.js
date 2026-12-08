@@ -67,7 +67,7 @@ export function privateMediaPath(url) {
   if (typeof url !== "string") return null;
   const formPrefix = SITE_ORIGIN + "/media/Form/";
   const path = url.startsWith(formPrefix) ? url.slice(SITE_ORIGIN.length) : url;
-  return /^\/media\/(Form|oprec_documents|email-attachments)\/[^/?#]+$/.test(path) ? path : null;
+  return /^\/media\/(Form|oprec_documents|email-attachments|emails)\/[^/?#]+$/.test(path) ? path : null;
 }
 
 export async function openPrivateMedia(url, fallbackName) {
