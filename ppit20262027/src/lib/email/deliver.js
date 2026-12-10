@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer";
 import { mediaObject } from "@/lib/media/server";
+import { resolveAttachmentStoragePath } from "./attachment-storage.js";
 
 /*
   Sends one email through PPIT Shenzhen's Gmail (GMAIL_USER / GMAIL_APP_PASSWORD), server only.
@@ -22,11 +23,12 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function downloadAttachments(attachmentFiles = []) {
     const attachments = [];
     for (const file of attachmentFiles) {
+        let storagePath;
         try {
+            storagePath = resolveAttachmentStoragePath(file);
             let content;
-            if (file.storagePath) {
-                if (!/^(email-attachments|emails)\//.test(file.storagePath)) throw new Error("Invalid attachment path.");
-                const { file: object, info } = await mediaObject(file.storagePath);
+            if (storagePath) {
+                const { file: object, info } = await mediaObject(storagePath);
                 [content] = await object.bucket.file(object.name, { generation: info.generation }).download();
             } else {
                 const response = await fetch(file.cloudinaryUrl || file.url);
@@ -39,7 +41,7 @@ async function downloadAttachments(attachmentFiles = []) {
                 contentType: file.type || "application/octet-stream",
             });
         } catch (error) {
-            if (file.storagePath) throw new Error(`Failed to download attachment "${file.name}".`, { cause: error });
+            if (storagePath !== null) throw new Error(`Failed to download attachment "${file.name}".`, { cause: error });
             console.error(`Failed to download ${file.name}:`, error);
         }
     }
@@ -48,11 +50,12 @@ async function downloadAttachments(attachmentFiles = []) {
 
 /*
   Returns { sent, failed, message, details } — `sent` and `failed` count recipients.
-  Throws only when there is nobody to send to.
+  Throws when there is nobody to send to or a Firebase attachment cannot be delivered.
 */
 export async function deliverEmail({ to, subject, html, text, attachmentFiles = [], isIndividual = false }) {
     if (!to || to.length === 0) throw new Error("No recipients specified");
 
+    const attachments = await downloadAttachments(attachmentFiles);
     const transporter = nodemailer.createTransport({
         service: "gmail",
         auth: {
@@ -65,7 +68,6 @@ export async function deliverEmail({ to, subject, html, text, attachmentFiles = 
         rateLimit: true,
     });
 
-    const attachments = await downloadAttachments(attachmentFiles);
     const body = {
         subject: subject || "Broadcast Email",
         text: text || "",

@@ -11,6 +11,7 @@ import {
 } from '../../../services/email';
 import { adminOnly } from '@/lib/email/admin';
 import { mediaObject, mediaUrl } from '@/lib/media/server';
+import { resolveAttachmentStoragePath } from '@/lib/email/attachment-storage';
 import { HttpError } from '@/lib/tickets/server';
 
 // Sending to many people individually waits 3 seconds between emails.
@@ -108,17 +109,20 @@ export async function POST(request) {
         }
 
         const attachments = await Promise.all(attachmentFiles.map(async file => {
-            if (file.storagePath) {
-                if (typeof file.storagePath !== 'string' || !file.storagePath.startsWith('email-attachments/')) {
-                    throw new HttpError(400, 'Invalid email attachment path.');
-                }
-                const { info } = await mediaObject(file.storagePath);
+            let storagePath;
+            try {
+                storagePath = resolveAttachmentStoragePath(file);
+            } catch {
+                throw new HttpError(400, 'Invalid email attachment path.');
+            }
+            if (storagePath) {
+                const { info } = await mediaObject(storagePath);
                 return {
                     name: info.metadata.original,
                     size: Number(info.size),
                     type: info.metadata.originalType || info.contentType || 'application/octet-stream',
-                    storagePath: file.storagePath,
-                    url: mediaUrl(file.storagePath),
+                    storagePath,
+                    url: mediaUrl(storagePath),
                 };
             }
             return {

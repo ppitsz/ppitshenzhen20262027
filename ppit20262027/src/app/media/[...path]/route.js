@@ -39,15 +39,19 @@ async function serve(request, context, head = false) {
     const inline = (policy.public && !policy.download) || (folder === "Form" && type.startsWith("image/"));
     const name = info.metadata.original || path.at(-1);
     const quotedName = encodeURIComponent(name).replace(/['()*]/g, (char) => "%" + char.charCodeAt(0).toString(16));
+    const etag = `"gcs-${info.generation}"`;
     const headers = {
       "Accept-Ranges": "bytes",
       "Cache-Control": policy.public ? "public, max-age=3600" : "private, no-store",
       "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${quotedName}`,
       "Content-Security-Policy": "default-src 'none'; sandbox",
       "Content-Type": type,
+      "ETag": etag,
       "X-Content-Type-Options": "nosniff",
     };
-    const range = byteRange(request.headers.get("range"), size);
+    const ifRange = request.headers.get("if-range");
+    // This route advertises a strong ETag only. Dates and weak tags trigger a full response.
+    const range = !head && (!ifRange || ifRange === etag) ? byteRange(request.headers.get("range"), size) : null;
     if (range === false) {
       return new Response(null, { status: 416, headers: { ...headers, "Content-Range": `bytes */${size}` } });
     }
