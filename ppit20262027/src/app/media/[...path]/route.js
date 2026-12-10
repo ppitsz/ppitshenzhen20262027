@@ -1,6 +1,6 @@
 import { Readable } from "node:stream";
 import { accountFromCookie } from "@/lib/account/server";
-import { mediaError, mediaObject } from "@/lib/media/server";
+import { legacyMediaObject, mediaError, mediaObject } from "@/lib/media/server";
 import { adminDb, HttpError, requireUser } from "@/lib/tickets/server";
 
 export const runtime = "nodejs";
@@ -21,9 +21,30 @@ async function serve(request, context, head = false) {
     if (!Array.isArray(path) || path.some((part) => part.includes("/"))) {
       throw new HttpError(404, "File not found.");
     }
-    const { file, folder, info, policy } = await mediaObject(path.join("/"));
-    if (!policy.public) {
-      const user = request.headers.has("authorization")
+    const legacy = request.method === "POST";
+    let user;
+    let object;
+    if (legacy) {
+      if (path.length !== 1 || path[0] !== "legacy") throw new HttpError(404, "File not found.");
+      user = await requireUser(request);
+      const chunks = [];
+      let bytes = 0;
+      if (!request.body) throw new HttpError(400, "Missing file reference.");
+      for await (const chunk of request.body) {
+        bytes += chunk.byteLength;
+        if (bytes > 4096) throw new HttpError(413, "File reference too large.");
+        chunks.push(chunk);
+      }
+      let url;
+      try { url = JSON.parse(Buffer.concat(chunks).toString("utf8"))?.url; }
+      catch { throw new HttpError(400, "Invalid file reference."); }
+      object = await legacyMediaObject(url);
+    } else {
+      object = await mediaObject(path.join("/"));
+    }
+    const { file, folder, info, policy } = object;
+    if (legacy || !policy.public) {
+      user ||= request.headers.has("authorization")
         ? await requireUser(request)
         : await accountFromCookie(request);
       if (!user) throw new HttpError(401, "Sign in to open this file.");
@@ -42,7 +63,7 @@ async function serve(request, context, head = false) {
     const etag = `"gcs-${info.generation}"`;
     const headers = {
       "Accept-Ranges": "bytes",
-      "Cache-Control": policy.public ? "public, max-age=3600" : "private, no-store",
+      "Cache-Control": policy.public && !legacy ? "public, max-age=3600" : "private, no-store",
       "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${quotedName}`,
       "Content-Security-Policy": "default-src 'none'; sandbox",
       "Content-Type": type,
@@ -51,7 +72,7 @@ async function serve(request, context, head = false) {
     };
     const ifRange = request.headers.get("if-range");
     // This route advertises a strong ETag only. Dates and weak tags trigger a full response.
-    const range = !head && (!ifRange || ifRange === etag) ? byteRange(request.headers.get("range"), size) : null;
+    const range = !head && !legacy && (!ifRange || ifRange === etag) ? byteRange(request.headers.get("range"), size) : null;
     if (range === false) {
       return new Response(null, { status: 416, headers: { ...headers, "Content-Range": `bytes */${size}` } });
     }
@@ -67,7 +88,9 @@ async function serve(request, context, head = false) {
     const body = head ? null : Readable.toWeb(source.createReadStream(range || {}));
     return new Response(body, { status: range ? 206 : 200, headers });
   } catch (error) {
-    return mediaError(error);
+    const response = mediaError(error);
+    if (request.method === "POST") response.headers.set("Cache-Control", "private, no-store");
+    return response;
   }
 }
 
@@ -77,4 +100,8 @@ export function GET(request, context) {
 
 export function HEAD(request, context) {
   return serve(request, context, true);
+}
+
+export function POST(request, context) {
+  return serve(request, context);
 }

@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID }
 import { getStorage } from "firebase-admin/storage";
 import { adminDb, HttpError, requireAdmin, requireUser } from "@/lib/tickets/server";
 import { isGalleryFolder, RECRUITMENT_TEMPLATE } from "@/lib/media/legacy";
+import { legacyPrivateUrl } from "./legacy-private.js";
 
 const MiB = 1024 * 1024;
 const CHUNK_SIZE = 3 * MiB;
@@ -60,6 +61,42 @@ export async function mediaObject(path) {
     return { ...object, file: preview, info: previewInfo };
   }
   return { ...object, info };
+}
+
+let legacyIndex;
+
+async function loadLegacyIndex() {
+  const key = process.env.CLOUDINARY_LEGACY_MAP_OBJECT || "migration/cloudinary-legacy-v1.json";
+  if (!/^migration\/cloudinary-legacy-[a-z0-9-]+\.json$/.test(key)) {
+    throw new Error("Invalid legacy media index configuration.");
+  }
+  const file = bucket().file(key);
+  const [info] = await file.getMetadata();
+  if (info.metadata?.schema !== "ppitsz-cloudinary-legacy-index-v1" ||
+      !(Number(info.size) > 0 && Number(info.size) <= 1024 * 1024)) {
+    throw new Error("Invalid legacy media index.");
+  }
+  const [bytes] = await file.bucket.file(key, { generation: info.generation }).download();
+  const index = JSON.parse(bytes.toString("utf8"));
+  if (index.schema !== "ppitsz-cloudinary-legacy-index-v1" || typeof index.entries !== "object" ||
+      !index.entries || Array.isArray(index.entries)) throw new Error("Invalid legacy media index.");
+  return index.entries;
+}
+
+export async function legacyMediaObject(url, { attachment = false } = {}) {
+  if (!legacyPrivateUrl(url)) throw new HttpError(404, "File not found.");
+  legacyIndex ||= loadLegacyIndex().catch((error) => {
+    legacyIndex = undefined;
+    throw error;
+  });
+  const entry = (await legacyIndex)[createHash("sha256").update(url).digest("hex")];
+  if (!entry || typeof entry.key !== "string" || typeof entry.assetId !== "string" ||
+      !(attachment ? /^emails\// : /^(Form|oprec_documents|emails)\//).test(entry.key)) {
+    throw new HttpError(404, "File not found.");
+  }
+  const object = await mediaObject(entry.key);
+  if (object.info.metadata.cloudinaryAssetId !== entry.assetId) throw new HttpError(404, "File not found.");
+  return object;
 }
 
 export async function listGalleryMedia(folder, pageToken) {

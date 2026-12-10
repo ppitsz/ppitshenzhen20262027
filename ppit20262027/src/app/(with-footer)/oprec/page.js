@@ -9,6 +9,7 @@ import Header from "@/components/Header";
 import LoadingScreen from "@/components/LoadingScreen";
 import InterviewStage from "@/components/interview-booking/InterviewStage";
 import { openPrivateMedia, privateMediaPath, uploadMedia } from "@/services/media";
+import { legacyPrivateUrl } from "@/lib/media/legacy-private";
 import { RECRUITMENT_TEMPLATE } from "@/lib/media/legacy";
 
 export default function RecruitmentPage() {
@@ -887,7 +888,7 @@ export default function RecruitmentPage() {
                             <button
                                 onClick={() => {
                                     const { testUrl } = applicationData;
-                                    if (privateMediaPath(testUrl)) {
+                                    if (privateMediaPath(testUrl) || legacyPrivateUrl(testUrl)) {
                                         openPrivateMedia(testUrl, 'written-test.pdf').catch((error) => alert(error.message));
                                     } else {
                                         window.open(testUrl, '_blank', 'noopener,noreferrer');

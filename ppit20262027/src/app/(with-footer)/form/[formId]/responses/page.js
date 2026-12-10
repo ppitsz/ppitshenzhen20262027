@@ -8,7 +8,7 @@ import { useRouter, useParams } from "next/navigation"
 import { ChevronLeft, ChevronRight, List, LayoutGrid, ListChecks, Calendar, Clock, Ticket } from "lucide-react";
 import { isAnswerable } from "../../../../../lib/forms/pages";
 import { loginPath } from "@/services/auth";
-import { downloadPrivateMediaOnClick, privateMediaPath } from "@/services/media";
+import { downloadPrivateMediaOnClick, privateMediaLink } from "@/services/media";
 
 async function ticketApi(path, { method = "GET", body } = {}) {
     await auth.authStateReady();
@@ -25,10 +25,10 @@ async function ticketApi(path, { method = "GET", body } = {}) {
 
 function FileAnswer({ url }) {
     const [failed, setFailed] = useState(false);
-    const href = privateMediaPath(url) || url;
-    if (failed) {
+    const link = privateMediaLink(url);
+    if (failed || link["data-legacy-media"]) {
         return (
-            <a href={href} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline" onClick={downloadPrivateMediaOnClick}>
+            <a {...link} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline" onClick={downloadPrivateMediaOnClick}>
                 View uploaded file
             </a>
         );
@@ -36,7 +36,7 @@ function FileAnswer({ url }) {
     return (
         <div className="mt-2">
             <img
-                src={href}
+                src={link.href}
                 alt="Uploaded file"
                 className="rounded-lg max-w-full max-h-96 object-contain border border-gray-200"
                 onError={() => setFailed(true)}

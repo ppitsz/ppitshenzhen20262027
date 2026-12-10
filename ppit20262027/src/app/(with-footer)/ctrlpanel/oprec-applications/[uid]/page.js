@@ -2,7 +2,7 @@
 import { useState, useEffect } from "react";
 import { useRouter, useParams } from "next/navigation";
 import { loginPath } from "@/services/auth";
-import { downloadPrivateMediaOnClick } from "@/services/media";
+import { downloadPrivateMediaOnClick, privateMediaLink } from "@/services/media";
 import { auth, db } from "../../../../../lib/firebase";
 import { onAuthStateChanged } from "firebase/auth";
 import { doc, getDoc, updateDoc, Timestamp, deleteField } from "firebase/firestore";
@@ -565,7 +565,7 @@ export default function ApplicationDetail() {
                 <p className="text-sm text-gray-500 font-medium">Surat Pernyataan</p>
                 {application.statementUrl ? (
                   <a
-                    href={application.statementUrl}
+                    {...privateMediaLink(application.statementUrl)}
                     onClick={downloadPrivateMediaOnClick}
                     target="_blank"
                     rel="noopener noreferrer"
@@ -586,7 +586,7 @@ export default function ApplicationDetail() {
                 <p className="text-sm text-gray-500 font-medium">CV</p>
                 {application.cvUrl ? (
                   <a
-                    href={application.cvUrl}
+                    {...privateMediaLink(application.cvUrl)}
                     onClick={downloadPrivateMediaOnClick}
                     target="_blank"
                     rel="noopener noreferrer"
@@ -622,7 +622,7 @@ export default function ApplicationDetail() {
                   <div className="mt-2 space-y-2">
                     <div className="flex items-center gap-3">
                       <a
-                        href={application.testUrl}
+                        {...privateMediaLink(application.testUrl)}
                         onClick={downloadPrivateMediaOnClick}
                         target="_blank"
                         rel="noopener noreferrer"

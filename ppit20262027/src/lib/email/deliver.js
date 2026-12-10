@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer";
-import { mediaObject } from "@/lib/media/server";
+import { legacyMediaObject, mediaObject } from "@/lib/media/server";
+import { legacyPrivateUrl } from "../media/legacy-private.js";
 import { resolveAttachmentStoragePath } from "./attachment-storage.js";
 
 /*
@@ -27,8 +28,13 @@ async function downloadAttachments(attachmentFiles = []) {
         try {
             storagePath = resolveAttachmentStoragePath(file);
             let content;
-            if (storagePath) {
-                const { file: object, info } = await mediaObject(storagePath);
+            const oldUrl = file.cloudinaryUrl || file.url;
+            const legacy = legacyPrivateUrl(oldUrl);
+            if (storagePath || legacy) {
+                if (legacy && !storagePath) storagePath = legacy;
+                const { file: object, info } = legacy && storagePath === legacy
+                    ? await legacyMediaObject(legacy, { attachment: true })
+                    : await mediaObject(storagePath);
                 [content] = await object.bucket.file(object.name, { generation: info.generation }).download();
             } else {
                 const response = await fetch(file.cloudinaryUrl || file.url);

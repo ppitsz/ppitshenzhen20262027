@@ -1,4 +1,5 @@
 import { adminFetch } from "./adminApi";
+import { legacyPrivateUrl } from "../lib/media/legacy-private.js";
 
 const CHUNK_SIZE = 3 * 1024 * 1024;
 const SITE_ORIGIN = "https://ppitshenzhen.org";
@@ -72,8 +73,11 @@ export function privateMediaPath(url) {
 
 export async function openPrivateMedia(url, fallbackName) {
   const path = privateMediaPath(url);
-  if (!path) throw new Error("Invalid file link.");
-  const response = await adminFetch(path);
+  const legacy = legacyPrivateUrl(url);
+  if (!path && !legacy) throw new Error("Invalid file link.");
+  const response = legacy ? await adminFetch("/media/legacy", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: legacy }),
+  }) : await adminFetch(path);
   if (!response.ok) throw new Error("Could not open the uploaded file. Check your sign-in and try again.");
   const blob = await response.blob();
   const objectUrl = URL.createObjectURL(blob);
@@ -87,9 +91,15 @@ export async function openPrivateMedia(url, fallbackName) {
   setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
 }
 
+export function privateMediaLink(url) {
+  const legacy = legacyPrivateUrl(url);
+  return legacy ? { href: "#", "data-legacy-media": legacy } : { href: privateMediaPath(url) || url };
+}
+
 export function downloadPrivateMediaOnClick(event) {
-  const url = event.currentTarget.getAttribute("href");
-  if (!privateMediaPath(url) || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const legacy = event.currentTarget.getAttribute("data-legacy-media");
+  const url = legacy || event.currentTarget.getAttribute("href");
+  if (!legacy && (!privateMediaPath(url) || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
   event.preventDefault();
   openPrivateMedia(url, "download").catch((error) => alert(error.message));
 }
