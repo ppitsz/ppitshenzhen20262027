@@ -2,11 +2,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { Search, Clock, Newspaper, X } from "lucide-react";
+import { Search, Clock, Newspaper, X, CalendarDays, Images, ChevronDown } from "lucide-react";
 import Heronews from "../../../../public/DefaultFormCardBackground.webp";
 import { subscribePublishedNews, formatNewsDate, readingTime, isShownOnNewsPage, htmlToText, DEFAULT_NEWS_COVER } from "@/services/news";
 
 const PAGE_SIZE = 9;
+const TABS = [
+    { id: "news", label: "News", Icon: Newspaper },
+    { id: "events", label: "Events", Icon: CalendarDays },
+];
+// newest first; the first one is shown by default on the Events tab
+const EVENT_YEARS = [
+    { id: "2627", label: "PPITSZ 2026–2027" },
+    { id: "2526", label: "PPITSZ 2025–2026" },
+];
 
 function CoverImage({ src, alt, className = "" }) {
     // eslint-disable-next-line @next/next/no-img-element
@@ -69,6 +78,19 @@ export default function NewsPage() {
     const [selectedCategory, setSelectedCategory] = useState("All");
     const [search, setSearch] = useState("");
     const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+    const [tab, setTab] = useState("news");
+
+    // keep ?tab=events in the URL (shareable + survives refresh)
+    useEffect(() => {
+        if (new URLSearchParams(window.location.search).get("tab") === "events") setTab("events");
+    }, []);
+    const switchTab = (next) => {
+        setTab(next);
+        const url = new URL(window.location.href);
+        if (next === "events") url.searchParams.set("tab", "events");
+        else url.searchParams.delete("tab");
+        window.history.replaceState(window.history.state, "", url);
+    };
 
     useEffect(() => {
         const unsub = subscribePublishedNews(
@@ -159,7 +181,8 @@ export default function NewsPage() {
     useEffect(() => {
         const onKey = (e) => {
             const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
-            if (e.key === "/" && !typing) {
+            // the search box only exists on the News tab
+            if (e.key === "/" && !typing && searchRef.current) {
                 e.preventDefault();
                 searchRef.current?.focus();
                 searchRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -205,7 +228,7 @@ export default function NewsPage() {
                         <Link
                             href="#latest-news"
                             className="animate-bounce drop-shadow-lg !smooth-scroll text-white hover:text-amber-400 transition-colors"
-                            aria-label="Scroll down to latest news"
+                            aria-label="Scroll down to news and events"
                         >
                             <svg width="56" height="100" viewBox="0 0 24 24" fill="none" className="stroke-current">
                                 <path d="M7 10L12 15L17 10" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -231,19 +254,23 @@ export default function NewsPage() {
                 <div className="absolute top-0 right-0 h-full w-[120px] sm:w-[230px] bg-[url('/Home/motif_batik_hp.webp')] sm:bg-[url('/Home/motif_batik.webp')] opacity-10 bg-repeat-y pointer-events-none z-0" />
                 <div className="absolute top-0 left-0 h-full w-[120px] sm:w-[230px] scale-x-[-1] bg-[url('/Home/motif_batik_hp.webp')] sm:bg-[url('/Home/motif_batik.webp')] opacity-10 bg-repeat-y pointer-events-none z-0" />
 
-                {loading ? (
+                <TabSwitcher active={tab} onChange={switchTab} />
+
+                {tab === "events" ? (
+                    <EventsComingSoon />
+                ) : loading ? (
                     <LoadingState />
                 ) : failed ? (
                     <EmptyState text="We couldn't load the news right now. Please try again later." />
                 ) : articles.length === 0 ? (
-                    <EmptyState text="No news yet — stay tuned for upcoming events and stories!" />
+                    <EmptyState text="No news yet — stay tuned for upcoming stories!" />
                 ) : (
                     <>
                         {/* FEATURED / LATEST NEWS BANNER */}
                         {featuredArticle && (
                             <div className="mb-16 relative z-10">
                                 <h2 className="text-sm font-bold tracking-[0.2em] text-white/70 uppercase mb-4">
-                                    {featuredArticle.featured ? "Featured" : "Latest News / Event"}
+                                    {featuredArticle.featured ? "Featured" : "Latest News"}
                                 </h2>
                                 <Link
                                     href={`/news/${featuredArticle.slug}`}
@@ -316,7 +343,7 @@ export default function NewsPage() {
                                     {isSearching
                                         ? `${results.length} result${results.length === 1 ? "" : "s"} for “${search.trim()}”`
                                         : selectedCategory === "All"
-                                        ? "All News & Events"
+                                        ? "All News"
                                         : selectedCategory}
                                     {isSearching && selectedCategory !== "All" && (
                                         <span className="text-white/50 normal-case font-medium text-base"> in {selectedCategory}</span>
@@ -332,8 +359,8 @@ export default function NewsPage() {
                                         value={search}
                                         onChange={(e) => setSearch(e.target.value)}
                                         onKeyDown={(e) => e.key === "Escape" && setSearch("")}
-                                        placeholder="Search news & events…"
-                                        aria-label="Search news and events"
+                                        placeholder="Search news…"
+                                        aria-label="Search news"
                                         className="w-full bg-white/10 border border-white/20 rounded-full pl-10 pr-10 py-2.5 text-sm text-white placeholder-white/50 focus:outline-none focus:border-amber-400 focus:bg-white/15 transition [&::-webkit-search-cancel-button]:hidden"
                                     />
                                     {search ? (
@@ -444,6 +471,88 @@ export default function NewsPage() {
                         </div>
                     </>
                 )}
+            </div>
+        </div>
+    );
+}
+
+function TabSwitcher({ active, onChange }) {
+    return (
+        <div className="relative z-10 flex justify-center mb-12">
+            <div
+                role="tablist"
+                aria-label="News and events"
+                className="inline-flex items-center gap-1 p-1.5 rounded-full bg-black/25 border border-white/15 shadow-lg backdrop-blur-sm"
+            >
+                {TABS.map(({ id, label, Icon }) => {
+                    const selected = active === id;
+                    return (
+                        <button
+                            key={id}
+                            type="button"
+                            role="tab"
+                            aria-selected={selected}
+                            onClick={() => onChange(id)}
+                            className={`inline-flex items-center gap-2 px-6 sm:px-8 py-2.5 rounded-full text-sm sm:text-base font-bold uppercase tracking-wider transition duration-200 ${
+                                selected
+                                    ? "bg-amber-400 text-red-950 shadow-md"
+                                    : "text-white/75 hover:text-white hover:bg-white/10"
+                            }`}
+                        >
+                            <Icon className="w-4 h-4" />
+                            {label}
+                        </button>
+                    );
+                })}
+            </div>
+        </div>
+    );
+}
+
+// placeholder until the event photos are moved to the new database
+function EventsComingSoon() {
+    const [year, setYear] = useState(EVENT_YEARS[0].id);
+    const yearLabel = EVENT_YEARS.find((y) => y.id === year)?.label;
+    return (
+        <div role="tabpanel" className="relative z-10">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
+                <div>
+                    <h2 className="text-sm font-bold tracking-[0.2em] text-white/70 uppercase mb-2">Event Highlights</h2>
+                    <p className="text-2xl md:text-3xl font-bold text-white">Relive every moment with PPITSZ</p>
+                </div>
+                <label className="relative self-start md:self-auto">
+                    <span className="sr-only">Choose a year term</span>
+                    <CalendarDays className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-amber-400 pointer-events-none" />
+                    <select
+                        value={year}
+                        onChange={(e) => setYear(e.target.value)}
+                        className="appearance-none cursor-pointer bg-white/10 hover:bg-white/15 border border-white/20 focus:border-amber-400 focus:outline-none rounded-full pl-10 pr-10 py-2 text-sm font-semibold text-white transition"
+                    >
+                        {EVENT_YEARS.map((y) => (
+                            <option key={y.id} value={y.id} className="bg-[#61090A] text-white">
+                                {y.label}
+                            </option>
+                        ))}
+                    </select>
+                    <ChevronDown className="w-4 h-4 absolute right-4 top-1/2 -translate-y-1/2 text-white/70 pointer-events-none" />
+                </label>
+            </div>
+
+            <div className="relative rounded-2xl border border-white/15 bg-[#61090A] overflow-hidden shadow-2xl">
+                {/* faded gallery skeleton behind the message */}
+                <div aria-hidden className="grid grid-cols-2 md:grid-cols-4 gap-4 p-6 opacity-30">
+                    {[180, 240, 200, 260, 220, 170, 250, 190].map((h, i) => (
+                        <div key={i} style={{ height: h }} className="rounded-xl bg-white/10" />
+                    ))}
+                </div>
+                <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6 bg-gradient-to-b from-[#61090A]/60 via-[#61090A]/90 to-[#61090A]/60">
+                    <Images className="w-14 h-14 text-amber-400 mb-5" />
+                    <h3 className="text-2xl md:text-3xl font-black uppercase tracking-wide text-white mb-3">Coming Soon</h3>
+                    <p className="text-white/75 max-w-md leading-relaxed">
+                        We&apos;re moving our event photo galleries to a new home. Check back soon for the documentation
+                        of every {yearLabel} event!
+                    </p>
+                </div>
             </div>
         </div>
     );

@@ -74,9 +74,14 @@ export default function ControlPanelLayout({ children }) {
             active: pathname === "/ctrlpanel/tickets"
         },
         {
-            name: "News & Events",
+            name: "News",
             path: "/ctrlpanel/news-dashboard",
-            active: pathname === "/ctrlpanel/news-dashboard"
+            active: pathname.startsWith("/ctrlpanel/news-dashboard")
+        },
+        {
+            name: "Events",
+            path: "/ctrlpanel/events-dashboard",
+            active: pathname.startsWith("/ctrlpanel/events-dashboard")
         },
 
         // Add more nav items here as you create them

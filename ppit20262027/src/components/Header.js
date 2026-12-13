@@ -9,7 +9,6 @@ const Header = () => {
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [isScrolled, setIsScrolled] = useState(false);
 	const toggleMenu = () => setMenuOpen((prev) => !prev);
-	const [eventsOpen, setEventsOpen] = useState(false);
 	const [user, setUser] = useState(null);
 	const [sessionOpen, setSessionOpen] = useState(false);
 	const [showLogoutPopup, setShowLogoutPopup] = useState(false); //FOR MOBILE
@@ -23,10 +22,6 @@ const Header = () => {
   		router.push("/login");
 	}
 
-	const EVENTS = [
-		{ name: "PPITSZ 2025-2026", slug: "2526" },
-	];
-	
 	useEffect(() => {
 		function handleClickOutside(event) {
 			if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
@@ -206,96 +201,6 @@ const Header = () => {
 				>
 					Committee
 				</Link>
-
-				{/* EVENTS – DESKTOP (hover) */}
-				<div className="hidden md:block group">
-				{/* Trigger */}
-				<span
-					className={`inline-block md:text-2xl text-xl font-montserrat font-semibold cursor-pointer hover:text-[#8C0000] ${
-					isScrolled && !menuOpen
-						? "text-[#8C0000]"
-						: menuOpen
-						? "text-[#8C0000]"
-						: "text-white"
-					}`}
-				>
-					Events
-				</span>
-
-				{/* Hover buffer (ACTIVE but invisible) */}
-				<div
-					className="
-					absolute top-15
-					h-10 w-20
-					opacity-0
-					pointer-events-auto
-					"
-				/>
-
-				{/* Dropdown */}
-				<div
-					className="
-					absolute top-full
-					z-[999]
-					bg-white
-					shadow-lg
-					overflow-hidden
-					opacity-0 pointer-events-none
-					transition-opacity duration-150 ease-out
-					group-hover:opacity-100
-					group-hover:pointer-events-auto
-					"
-				>
-					{EVENTS.map((event) => (
-					<Link
-						key={event.slug}
-						href={`/events/${event.slug}/Welcoming-Party`}
-						className="block px-4 py-3 text-[#8C0000] text-lg font-montserrat font-semibold hover:bg-gray-200 whitespace-nowrap"
-					>
-						{event.name}
-					</Link>
-					))}
-				</div>
-				</div>
-
-				{/* EVENTS – MOBILE (click) */}
-				<div className="md:hidden">
-				<button
-					onClick={() => setEventsOpen((v) => !v)}
-					className="flex items-center justify-between w-full md:text-2xl text-xl font-montserrat font-semibold text-[#8C0000]"
-				>
-					Events
-					<span
-					className={`transition-transform ${
-						eventsOpen ? "rotate-180" : ""
-					}`}
-					>
-					▼
-					</span>
-				</button>
-
-				{/* Mobile submenu */}
-				<div
-					className={`mt-3 pl-4 space-y-2 overflow-hidden transition-all duration-200 ${
-					eventsOpen ? "max-h-40 opacity-100" : "max-h-0 opacity-0"
-					}`}
-				>
-					{EVENTS.map((event) => (
-					<Link
-						key={event.slug}
-						href={`/events/${event.slug}/Welcoming-Party`}
-						className="block text-lg font-montserrat text-[#8C0000]"
-						onClick={() => {
-						setMenuOpen(false);
-						setEventsOpen(false);
-						}}
-					>
-						{event.name}
-					</Link>
-					))}
-				</div>
-				</div>
-
 
 				<Link
 					href="/faq"
