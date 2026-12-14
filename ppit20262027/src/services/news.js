@@ -1,4 +1,5 @@
 import { db } from "../lib/firebase";
+import { uploadMedia } from "./media";
 import {
     collection,
     doc,
@@ -23,7 +24,7 @@ import {
  *   category:     string
  *   author:       string
  *   summary:      string   (short text shown on cards / carousel)
- *   coverImage:   string   (image URL, usually Cloudinary)
+ *   coverImage:   string   (image URL)
  *   coverOriginal / coverEdits: uncropped cover URL + editor settings (for re-cropping)
  *   contentHtml:  string   (rich text body from the editor)
  *   status:       "draft" | "published"
@@ -220,28 +221,8 @@ export async function duplicateNews(article, user) {
     );
 }
 
-// ---------- image upload (Cloudinary, unsigned) ----------
+// ---------- image upload ----------
 
 export async function uploadNewsImage(file) {
-    const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
-    const preset =
-        process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET_NEWS ||
-        process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
-    if (!cloudName || !preset) {
-        throw new Error("Cloudinary is not configured (missing cloud name or upload preset).");
-    }
-    const formData = new FormData();
-    // edited images arrive as unnamed Blobs → give them a filename
-    const ext = (file.type || "image/jpeg").split("/")[1] || "jpg";
-    formData.append("file", file, file.name || `edited-${Date.now()}.${ext}`);
-    formData.append("upload_preset", preset);
-    formData.append("folder", "news");
-
-    const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
-        method: "POST",
-        body: formData,
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data?.error?.message || "Image upload failed");
-    return data.secure_url;
+    return (await uploadMedia(file, "news")).url;
 }

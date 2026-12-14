@@ -7,6 +7,8 @@ import { onAuthStateChanged } from "firebase/auth";
 import { useRouter, useParams } from "next/navigation"
 import { ChevronLeft, ChevronRight, List, LayoutGrid, ListChecks, Calendar, Clock, Ticket } from "lucide-react";
 import { isAnswerable } from "../../../../../lib/forms/pages";
+import { loginPath } from "@/services/auth";
+import { downloadPrivateMediaOnClick, privateMediaLink } from "@/services/media";
 
 async function ticketApi(path, { method = "GET", body } = {}) {
     await auth.authStateReady();
@@ -23,9 +25,10 @@ async function ticketApi(path, { method = "GET", body } = {}) {
 
 function FileAnswer({ url }) {
     const [failed, setFailed] = useState(false);
-    if (failed) {
+    const link = privateMediaLink(url);
+    if (failed || link["data-legacy-media"]) {
         return (
-            <a href={url} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">
+            <a {...link} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline" onClick={downloadPrivateMediaOnClick}>
                 View uploaded file
             </a>
         );
@@ -33,7 +36,7 @@ function FileAnswer({ url }) {
     return (
         <div className="mt-2">
             <img
-                src={url}
+                src={link.href}
                 alt="Uploaded file"
                 className="rounded-lg max-w-full max-h-96 object-contain border border-gray-200"
                 onError={() => setFailed(true)}
@@ -63,7 +66,7 @@ export default function ResponsesPage() {
     useEffect(() => {
         const unsub = onAuthStateChanged(auth, async (u) => {
             if (!u) {
-                router.push("/login");
+                router.replace(loginPath());
                 return;
             }
 

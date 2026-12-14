@@ -169,7 +169,7 @@ export async function POST(req) {
         try {
           if (!ticket.email) throw new Error("No email address");
           const { qrPng, pdf } = await buildTicketFiles(ticket, event, cover);
-          await sendTicketEmail({ to: ticket.email, ticket, event, qrPng, pdf, transport });
+          await sendTicketEmail({ to: ticket.email, ticket, event, qrPng, pdf, cover, transport });
           await doc.ref.update({ emailStatus: "sent", emailSentAt: FieldValue.serverTimestamp(), emailError: null });
           sent++;
         } catch (err) {

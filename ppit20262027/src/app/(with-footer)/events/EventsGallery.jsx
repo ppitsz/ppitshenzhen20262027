@@ -2,9 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { CldImage } from "next-cloudinary";
+import Image from "next/image";
 
 function MasonryImage({ src }) {
   const ref = useRef(null);
+  const GalleryImage = src.startsWith("/media/") ? Image : CldImage;
 
   useEffect(() => {
     const img = ref.current?.querySelector("img");
@@ -30,7 +32,7 @@ function MasonryImage({ src }) {
 
   return (
     <div ref={ref}>
-      <CldImage
+      <GalleryImage
         src={src}
         width={600}
         height={800}
@@ -56,7 +58,7 @@ export default function EventsGallery({ folder }) {
     setLoading(true);
 
     const res = await fetch(
-      `/api/load-images?folder=${folder}&cursor=${cursor || ""}`
+      `/api/load-images?folder=${encodeURIComponent(folder)}&cursor=${encodeURIComponent(cursor || "")}`
     );
 
     const data = await res.json();
@@ -73,7 +75,7 @@ export default function EventsGallery({ folder }) {
       setImages([]);
       setCursor(null);
 
-      const res = await fetch(`/api/load-images?folder=${folder}`);
+      const res = await fetch(`/api/load-images?folder=${encodeURIComponent(folder)}`);
       const data = await res.json();
 
       setImages(data.images);

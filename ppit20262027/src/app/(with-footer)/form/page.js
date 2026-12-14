@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { auth } from "../../../lib/firebase";
 import { onAuthStateChanged } from "firebase/auth";
 import { useRouter } from "next/navigation";
+import { loginPath } from "@/services/auth";
 import { getAllForms } from "../../../services/forms";
 import { db } from "../../../lib/firebase";
 import { doc, getDoc } from "firebase/firestore";
@@ -33,7 +34,7 @@ export default function loadAllFormsPage(){
     useEffect(() => {
         const unsub = onAuthStateChanged(auth, async (currentUser) => {
             if (!currentUser) {
-                router.replace("/login");
+                router.replace(loginPath());
                 return;
             }
 
@@ -104,13 +105,13 @@ export default function loadAllFormsPage(){
                     const status = attendedForms.includes(form.id)
                         ? "attended"
                         : submittedForms.includes(form.id)
-                        ? (form.allowMultiSub && !form.isClosed ? "resubmit" : "submitted")
+                        ? ((form.allowMultiSub && !form.isClosed) ? "resubmit" : "submitted")
                         : form.isClosed
                         ? "closed"
                         : "open";
 
                     // Single-submit form with e-tickets: submitted users can open their ticket
-                    const showMyTicket = status === "submitted" && form.ticket?.enabled && !form.allowMultiSub;
+                    const showMyTicket = (status === "attended" || status === "submitted") && form.ticket?.enabled === true;
 
                     const buttonDisabled = status != "open" && status != "resubmit" && !showMyTicket && !admin;
                     const buttonStyle = {

@@ -9,7 +9,7 @@ import {
   holderCodes,
   responseHasTicket,
 } from "@/lib/tickets/server";
-import { eventFromForm, buildTicketFiles } from "@/lib/tickets/assets";
+import { eventFromForm, buildTicketFiles, fetchCover } from "@/lib/tickets/assets";
 import { sendTicketEmail } from "@/lib/tickets/email";
 
 export const maxDuration = 30;
@@ -28,8 +28,9 @@ async function resendTicket(ref, ticket, event) {
     };
   }
   try {
-    const { qrPng, pdf } = await buildTicketFiles(ticket, event);
-    await sendTicketEmail({ to: ticket.email, ticket, event, qrPng, pdf });
+    const cover = await fetchCover(event.coverImage);
+    const { qrPng, pdf } = await buildTicketFiles(ticket, event, cover);
+    await sendTicketEmail({ to: ticket.email, ticket, event, qrPng, pdf, cover });
     await ref.update({ emailStatus: "sent", emailSentAt: FieldValue.serverTimestamp(), emailError: null });
     return { emailStatus: "sent", emailError: null };
   } catch (err) {
@@ -75,8 +76,11 @@ export async function POST(req) {
             ticket.code === resendCode
               ? await resendTicket(snap.ref, ticket, event)
               : { emailStatus: ticket.emailStatus, emailError: null };
+          // Tickets issued before responseId was stored can only be matched when the user has one response.
+          const responseId = ticket.responseId || (responses.size === 1 ? responses.docs[0].id : null);
           return {
             code: ticket.code,
+            responseId,
             qrPayload: ticketQrPayload(ticket.code),
             name: ticket.name,
             email: ticket.email,

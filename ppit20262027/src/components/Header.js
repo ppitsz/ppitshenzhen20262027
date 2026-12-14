@@ -2,7 +2,8 @@
 import React, { useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import { auth } from "../lib/firebase";
-import { onAuthStateChanged, signOut } from "firebase/auth";
+import { onAuthStateChanged } from "firebase/auth";
+import { signOutEverywhere } from "../services/auth";
 import { useRouter } from "next/navigation";
 
 const Header = () => {
@@ -17,7 +18,7 @@ const Header = () => {
 	const router = useRouter();
 
 	async function handleMobileLogout() {
-  		await signOut(auth);
+  		await signOutEverywhere();
   		setShowLogoutPopup(false);
   		router.push("/login");
 	}
@@ -170,7 +171,7 @@ const Header = () => {
 					Home
 				</Link>
 
-				<Link
+				{/* <Link
 					href="/news"
 					className={`md:text-2xl text-xl hover:text-[#8C0000] font-montserrat font-semibold ${
 						isScrolled && !menuOpen
@@ -184,7 +185,7 @@ const Header = () => {
 					}}
 				>
 					News & Events
-				</Link>
+				</Link> */}
 
 				<Link
 					href="/committee"
@@ -286,7 +287,7 @@ const Header = () => {
 							if (user) {
 								setLoggingOut(true);
 								setSessionOpen(false);
-								await signOut(auth);
+								await signOutEverywhere();
 								router.replace("/");
 								setLoggingOut(false);
 							} else {

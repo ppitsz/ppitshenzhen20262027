@@ -1,11 +1,21 @@
 import nodemailer from "nodemailer";
 import { coverThumbUrl } from "./cover.js";
+import { publicCoverPath } from "@/lib/media/server";
 
 const RED = "#7E0C0E";
 const FONT = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 
 const escapeHtml = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+const formatMarkdown = (text) => {
+  if (!text) return "";
+  return escapeHtml(text)
+    .replace(/\*\*(.*?)\*\*/g, '<b>$1</b>')
+    .replace(/\*(.*?)\*/g, '<i>$1</i>')
+    .replace(/__(.*?)__/g, '<u>$1</u>')
+    .replace(/\n/g, '<br>');
+};
 
 const gmailAuth = () => ({ user: process.env.GMAIL_USER, pass: process.env.GMAIL_APP_PASSWORD });
 
@@ -32,8 +42,9 @@ const field = (label, value) => `
     <div style="font-size:14px;color:#111827;line-height:1.35">${escapeHtml(value) || "-"}</div>
   </td>`;
 
-function ticketHtml({ ticket, event }) {
-  const cover = coverThumbUrl(event.coverImage, 160);
+function ticketHtml({ ticket, event, inlineCover }) {
+  const cover = inlineCover ? "cid:ticket-cover" :
+    publicCoverPath(event.coverImage) ? "" : coverThumbUrl(event.coverImage, 160);
   const coverCell = cover
     ? `<img src="${escapeHtml(cover)}" width="78" height="78" alt="" style="display:block;width:78px;height:78px;border-radius:8px;object-fit:cover">`
     : `<div style="width:78px;height:78px;border-radius:8px;background:${RED};color:#fff;font-weight:700;font-size:15px;line-height:78px;text-align:center;letter-spacing:1px">PPIT</div>`;
@@ -42,6 +53,8 @@ function ticketHtml({ ticket, event }) {
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${RED};font-family:${FONT}">
   <tr><td align="center" style="padding:28px 12px">
     <p style="margin:0 0 16px;color:#fff;font-size:15px;max-width:360px">Hi ${escapeHtml(ticket.name)}, you're registered! Here's your ticket.</p>
+
+    ${event.message ? `<div style="margin:0 0 16px;color:#fff;font-size:14px;max-width:360px;line-height:1.5;text-align:left;">${formatMarkdown(event.message)}</div>` : ""}
 
     <table role="presentation" width="360" cellpadding="0" cellspacing="0" style="width:360px;max-width:100%;background:#fff;border-radius:14px">
       <tr><td style="padding:24px 24px 8px">
@@ -86,10 +99,12 @@ function ticketHtml({ ticket, event }) {
 </table>`;
 }
 
-export async function sendTicketEmail({ to, ticket, event, qrPng, pdf, transport = getTransporter() }) {
+export async function sendTicketEmail({ to, ticket, event, qrPng, pdf, cover, transport = getTransporter() }) {
+  const inlineCover = publicCoverPath(event.coverImage) && cover;
   const text = `Hi ${ticket.name},
 
 You're registered for ${event.eventName}.
+${event.message ? `\n${event.message.replace(/\*\*|__|\*/g, "")}\n` : ""}
 ${event.date ? `Date: ${event.date}\n` : ""}${event.time ? `Time: ${event.time}\n` : ""}${event.venue ? `Venue: ${event.venue}\n` : ""}
 Ticket code: ${ticket.code}
 Show the QR in the attached PDF at the entrance. Valid for one entry only.`;
@@ -98,10 +113,11 @@ Show the QR in the attached PDF at the entrance. Valid for one entry only.`;
     from: `"PPIT Shenzhen" <${process.env.GMAIL_USER}>`,
     to,
     subject: `Your ticket: ${event.eventName} (${ticket.code})`,
-    html: ticketHtml({ ticket, event }),
+    html: ticketHtml({ ticket, event, inlineCover }),
     text,
     attachments: [
       { filename: "ticket-qr.png", content: qrPng, cid: "ticket-qr" },
+      ...(inlineCover ? [{ filename: "ticket-cover.jpg", content: cover.data, cid: "ticket-cover" }] : []),
       { filename: `ticket-${ticket.code}.pdf`, content: pdf, contentType: "application/pdf" },
     ],
   });

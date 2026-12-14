@@ -1,7 +1,9 @@
 import QRCode from "qrcode";
+import sharp from "sharp";
 import { ticketQrPayload } from "./server.js";
 import { renderTicketPdf } from "./pdf.js";
 import { coverThumbUrl } from "./cover.js";
+import { mediaObject, publicCoverPath } from "@/lib/media/server";
 
 /* Ticket settings saved by the form builder, with fallbacks for older forms. */
 export function eventFromForm(form) {
@@ -11,6 +13,7 @@ export function eventFromForm(form) {
     date: t.date || "",
     time: t.time || "",
     venue: t.venue || "",
+    message: t.message || "",
     notes: t.notes || "",
     coverImage: form.coverImage || "",
   };
@@ -19,6 +22,14 @@ export function eventFromForm(form) {
 export async function fetchCover(url) {
   if (!url) return null;
   try {
+    const path = publicCoverPath(url);
+    if (path) {
+      const { file, info } = await mediaObject(path);
+      const [original] = await file.bucket.file(file.name, { generation: info.generation }).download();
+      const data = await sharp(original, { limitInputPixels: 32_000_000 })
+        .rotate().resize(300, 300).flatten({ background: "#ffffff" }).jpeg().toBuffer();
+      return { data, format: "jpg" };
+    }
     const res = await fetch(coverThumbUrl(url, 300), { signal: AbortSignal.timeout(8000) });
     const type = res.headers.get("content-type") || "";
     if (!res.ok || !/image\/(jpeg|png)/.test(type)) return null;

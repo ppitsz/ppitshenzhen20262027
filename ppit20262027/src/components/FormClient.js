@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { submitResponse } from "../services/forms";
+import { formResponseMediaUrl, uploadMedia } from "../services/media";
 import TicketCard from "./TicketCard";
 import { splitPages, nextPageIndex, isAnswerable, isRequired } from "../lib/forms/pages";
 import { auth, db } from "../lib/firebase";
@@ -48,6 +49,11 @@ export default function FormClient({ form }) {
 
           if (!multi && already) {
             setFormSubmitted(true);
+          }
+
+          // Coming back from "View my response for this ticket": reopen the ticket list instead of a blank form
+          if (multi && already && form.ticket?.enabled && new URLSearchParams(window.location.search).get("tickets") === "1") {
+            setShowTickets(true);
           }
 
           if (formSnap.exists() && formSnap.data().isClosed === true) {
@@ -289,31 +295,8 @@ export default function FormClient({ form }) {
             throw new Error("File must be under 5MB");
           }
 
-          const formData = new FormData();
-          formData.append("file", file);
-          formData.append(
-            "upload_preset",
-            process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET
-          );
-          formData.append("folder", "Form");
-          formData.append("public_id", `${form.id}_${user.uid}_${Date.now()}`);
-
-          const res = await fetch(
-            `https://api.cloudinary.com/v1_1/${process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME}/auto/upload`,
-            {
-              method: "POST",
-              body: formData,
-            }
-          );
-
-          if (!res.ok) {
-            const errorData = await res.json();
-            console.error("Cloudinary error:", errorData);
-            throw new Error(errorData.error?.message || "Upload failed");
-          }
-
-          const data = await res.json();
-          processedAnswers[q.id] = data.secure_url;
+          const { url } = await uploadMedia(file, "Form", { formId: form.id });
+          processedAnswers[q.id] = formResponseMediaUrl(url);
         }
       }
 
