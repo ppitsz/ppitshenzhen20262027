@@ -1,4 +1,7 @@
 import nodemailer from "nodemailer";
+import { legacyMediaObject, mediaObject } from "@/lib/media/server";
+import { legacyPrivateUrl } from "../media/legacy-private.js";
+import { resolveAttachmentStoragePath } from "./attachment-storage.js";
 
 /*
   Sends one email through PPIT Shenzhen's Gmail (GMAIL_USER / GMAIL_APP_PASSWORD), server only.
@@ -21,16 +24,30 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function downloadAttachments(attachmentFiles = []) {
     const attachments = [];
     for (const file of attachmentFiles) {
+        let storagePath;
         try {
-            const response = await fetch(file.cloudinaryUrl || file.url);
-            if (!response.ok) throw new Error(`Failed to download ${file.name}`);
-            const buffer = await response.arrayBuffer();
+            storagePath = resolveAttachmentStoragePath(file);
+            let content;
+            const oldUrl = file.cloudinaryUrl || file.url;
+            const legacy = legacyPrivateUrl(oldUrl);
+            if (storagePath || legacy) {
+                if (legacy && !storagePath) storagePath = legacy;
+                const { file: object, info } = legacy && storagePath === legacy
+                    ? await legacyMediaObject(legacy, { attachment: true })
+                    : await mediaObject(storagePath);
+                [content] = await object.bucket.file(object.name, { generation: info.generation }).download();
+            } else {
+                const response = await fetch(file.cloudinaryUrl || file.url);
+                if (!response.ok) throw new Error(`Failed to download ${file.name}`);
+                content = Buffer.from(await response.arrayBuffer());
+            }
             attachments.push({
                 filename: file.name,
-                content: Buffer.from(buffer),
+                content,
                 contentType: file.type || "application/octet-stream",
             });
         } catch (error) {
+            if (storagePath !== null) throw new Error(`Failed to download attachment "${file.name}".`, { cause: error });
             console.error(`Failed to download ${file.name}:`, error);
         }
     }
@@ -39,11 +56,12 @@ async function downloadAttachments(attachmentFiles = []) {
 
 /*
   Returns { sent, failed, message, details } — `sent` and `failed` count recipients.
-  Throws only when there is nobody to send to.
+  Throws when there is nobody to send to or a Firebase attachment cannot be delivered.
 */
 export async function deliverEmail({ to, subject, html, text, attachmentFiles = [], isIndividual = false }) {
     if (!to || to.length === 0) throw new Error("No recipients specified");
 
+    const attachments = await downloadAttachments(attachmentFiles);
     const transporter = nodemailer.createTransport({
         service: "gmail",
         auth: {
@@ -56,7 +74,6 @@ export async function deliverEmail({ to, subject, html, text, attachmentFiles = 
         rateLimit: true,
     });
 
-    const attachments = await downloadAttachments(attachmentFiles);
     const body = {
         subject: subject || "Broadcast Email",
         text: text || "",

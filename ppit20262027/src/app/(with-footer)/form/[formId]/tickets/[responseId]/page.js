@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, AlertCircle, Calendar, CheckCircle, RefreshCw, Ticket } from "lucide-react";
 import { auth } from "@/lib/firebase";
 import { loginPath } from "@/services/auth";
+import { downloadPrivateMediaOnClick, privateMediaLink } from "@/services/media";
 
 async function fetchMyResponse(formId, responseId) {
   await auth.authStateReady();
@@ -29,9 +30,10 @@ const isHttpUrl = (v) => typeof v === "string" && /^https?:\/\//i.test(v);
 
 function FileAnswer({ url }) {
   const [failed, setFailed] = useState(false);
-  if (failed) {
+  const link = privateMediaLink(url);
+  if (failed || link["data-legacy-media"]) {
     return (
-      <a href={url} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline break-all">
+      <a {...link} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline break-all" onClick={downloadPrivateMediaOnClick}>
         View uploaded file
       </a>
     );
@@ -39,7 +41,7 @@ function FileAnswer({ url }) {
   return (
     <div className="mt-1">
       <img
-        src={url}
+        src={link.href}
         alt="Uploaded file"
         className="rounded-lg max-w-full max-h-96 object-contain border border-gray-200"
         onError={() => setFailed(true)}

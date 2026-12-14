@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer";
 import { coverThumbUrl } from "./cover.js";
+import { publicCoverPath } from "@/lib/media/server";
 
 const RED = "#7E0C0E";
 const FONT = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
@@ -41,8 +42,9 @@ const field = (label, value) => `
     <div style="font-size:14px;color:#111827;line-height:1.35">${escapeHtml(value) || "-"}</div>
   </td>`;
 
-function ticketHtml({ ticket, event }) {
-  const cover = coverThumbUrl(event.coverImage, 160);
+function ticketHtml({ ticket, event, inlineCover }) {
+  const cover = inlineCover ? "cid:ticket-cover" :
+    publicCoverPath(event.coverImage) ? "" : coverThumbUrl(event.coverImage, 160);
   const coverCell = cover
     ? `<img src="${escapeHtml(cover)}" width="78" height="78" alt="" style="display:block;width:78px;height:78px;border-radius:8px;object-fit:cover">`
     : `<div style="width:78px;height:78px;border-radius:8px;background:${RED};color:#fff;font-weight:700;font-size:15px;line-height:78px;text-align:center;letter-spacing:1px">PPIT</div>`;
@@ -97,7 +99,8 @@ function ticketHtml({ ticket, event }) {
 </table>`;
 }
 
-export async function sendTicketEmail({ to, ticket, event, qrPng, pdf, transport = getTransporter() }) {
+export async function sendTicketEmail({ to, ticket, event, qrPng, pdf, cover, transport = getTransporter() }) {
+  const inlineCover = publicCoverPath(event.coverImage) && cover;
   const text = `Hi ${ticket.name},
 
 You're registered for ${event.eventName}.
@@ -110,10 +113,11 @@ Show the QR in the attached PDF at the entrance. Valid for one entry only.`;
     from: `"PPIT Shenzhen" <${process.env.GMAIL_USER}>`,
     to,
     subject: `Your ticket: ${event.eventName} (${ticket.code})`,
-    html: ticketHtml({ ticket, event }),
+    html: ticketHtml({ ticket, event, inlineCover }),
     text,
     attachments: [
       { filename: "ticket-qr.png", content: qrPng, cid: "ticket-qr" },
+      ...(inlineCover ? [{ filename: "ticket-cover.jpg", content: cover.data, cid: "ticket-cover" }] : []),
       { filename: `ticket-${ticket.code}.pdf`, content: pdf, contentType: "application/pdf" },
     ],
   });
