@@ -5,6 +5,10 @@ import { adminDb, HttpError, requireUser } from "@/lib/tickets/server";
 
 export const runtime = "nodejs";
 
+// Videos are sent in pieces of at most 4 MB: each response stays short on slow connections,
+// and the player asks for the next piece by itself.
+const VIDEO_PIECE = 4 * 1024 * 1024;
+
 function byteRange(header, size) {
   if (!header) return null;
   const match = /^bytes=(\d*)-(\d*)$/.exec(header);
@@ -76,6 +80,7 @@ async function serve(request, context, head = false) {
     if (range === false) {
       return new Response(null, { status: 416, headers: { ...headers, "Content-Range": `bytes */${size}` } });
     }
+    if (range && type.startsWith("video/")) range.end = Math.min(range.end, range.start + VIDEO_PIECE - 1);
     if (range) {
       headers["Content-Range"] = `bytes ${range.start}-${range.end}/${size}`;
     }

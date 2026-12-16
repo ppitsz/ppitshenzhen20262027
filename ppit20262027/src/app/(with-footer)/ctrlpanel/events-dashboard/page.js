@@ -2,13 +2,18 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { CalendarDays, Plus, Images, Film, Trash2, Eye, EyeOff, ChevronRight, FolderOpen } from "lucide-react";
-import { useEventYears, createYear, updateYear, deleteYear, yearStats, eventCover, termFromStartYear } from "@/services/events";
-import { PreviewBanner, Modal, StatusBadge } from "@/components/events/ui";
+import { CalendarDays, Plus, Images, Film, Trash2, Eye, EyeOff, ChevronRight, FolderOpen, FolderTree, History, Loader2 } from "lucide-react";
+import {
+    useEventYears, createYear, updateYear, deleteYear, yearStats, eventCover, termFromStartYear, importLegacyEvents, LEGACY_YEAR_IDS,
+    needsTidy, tidyStorage,
+} from "@/services/events";
+import { Modal, StatusBadge, LoadingPanel, ErrorBanner, report } from "@/components/events/ui";
 
 export default function EventsDashboardPage() {
-    const years = useEventYears();
+    const { years, error } = useEventYears();
     const [creating, setCreating] = useState(false);
+
+    if (!years) return <LoadingPanel />;
 
     const totals = years.reduce(
         (acc, y) => {
@@ -22,7 +27,7 @@ export default function EventsDashboardPage() {
         const s = yearStats(y);
         const what = s.events ? ` and its ${s.events} event${s.events === 1 ? "" : "s"} (${s.photos} photos, ${s.videos} videos)` : "";
         if (!confirm(`Delete the ${y.label} term${what}? This cannot be undone.`)) return;
-        deleteYear(y.id);
+        report(deleteYear(y.id));
     };
 
     return (
@@ -46,7 +51,9 @@ export default function EventsDashboardPage() {
                 </button>
             </div>
 
-            <PreviewBanner />
+            <ErrorBanner error={error} />
+            <LegacyImportBanner years={years} />
+            <TidyStorageBanner years={years} />
 
             {/* Stats */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
@@ -98,7 +105,7 @@ export default function EventsDashboardPage() {
 
 function YearCard({ year, onDelete }) {
     const stats = yearStats(year);
-    const covers = year.events.map(eventCover).filter(Boolean).slice(0, 3);
+    const covers = year.events.map((e) => eventCover(e, { thumb: true })).filter(Boolean).slice(0, 3);
     const published = year.status === "published";
     const href = `/ctrlpanel/events-dashboard/${year.id}`;
 
@@ -156,7 +163,7 @@ function YearCard({ year, onDelete }) {
                         type="button"
                         title={published ? "Unpublish" : "Publish"}
                         aria-label={published ? "Unpublish" : "Publish"}
-                        onClick={() => updateYear(year.id, { status: published ? "draft" : "published" })}
+                        onClick={() => report(updateYear(year.id, { status: published ? "draft" : "published" }))}
                         className="p-2 rounded-lg text-gray-300 hover:bg-gray-700 hover:text-white"
                     >
                         {published ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -172,6 +179,104 @@ function YearCard({ year, onDelete }) {
                     </button>
                 </div>
             </div>
+        </div>
+    );
+}
+
+// Shown until the old /events pages' terms exist here: imports their events and migrated photos once.
+function LegacyImportBanner({ years }) {
+    const [busy, setBusy] = useState(false);
+    const [done, setDone] = useState(null);
+    const missing = LEGACY_YEAR_IDS.filter((id) => !years.some((y) => y.id === id));
+    if (!missing.length && !done) return null;
+
+    const run = async () => {
+        setBusy(true);
+        try {
+            setDone(await importLegacyEvents());
+        } catch (err) {
+            alert(err.message);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    if (done) {
+        return (
+            <div className="mb-6 p-4 rounded-lg bg-green-950/40 border border-green-800 text-green-100 text-sm">
+                Imported {done.events} event{done.events === 1 ? "" : "s"} with {done.photos} photos. The term is still a draft: check
+                it, then publish it to show it on the website.
+            </div>
+        );
+    }
+
+    const labels = missing.map((id) => termFromStartYear(2000 + Number(id.slice(0, 2))).label).join(", ");
+    return (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 p-4 rounded-lg bg-[#1f1f1f] border border-purple-700/60 text-sm">
+            <div className="flex items-start gap-3">
+                <History className="w-5 h-5 shrink-0 text-purple-300 mt-0.5" />
+                <p className="text-gray-300">
+                    <span className="font-semibold text-white">Import {labels} from the old Events pages.</span> Creates the term with its
+                    events, descriptions, download links and the photos already in storage. Nothing is copied or deleted.
+                </p>
+            </div>
+            <button
+                type="button"
+                disabled={busy}
+                onClick={run}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-purple-600 hover:bg-purple-500 font-semibold disabled:opacity-50"
+            >
+                {busy && <Loader2 className="w-4 h-4 animate-spin" />} {busy ? "Importing…" : "Import"}
+            </button>
+        </div>
+    );
+}
+
+// Shown while some event still has files loose in events/ (uploaded before each event had its own folder).
+function TidyStorageBanner({ years }) {
+    const [busy, setBusy] = useState(false);
+    const [done, setDone] = useState(null);
+    if (!needsTidy(years) && !done) return null;
+
+    const run = async () => {
+        setBusy(true);
+        try {
+            setDone(await tidyStorage());
+        } catch (err) {
+            alert(err.message);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    if (done) {
+        return (
+            <div className="mb-6 p-4 rounded-lg bg-green-950/40 border border-green-800 text-green-100 text-sm">
+                Storage tidied: moved {done.moved} file{done.moved === 1 ? "" : "s"} into their event folders.
+                {done.failed > 0 && ` ${done.failed} item${done.failed === 1 ? "" : "s"} couldn't be moved (their files were missing) and kept their old links.`}
+                {done.loose > 0 && ` ${done.loose} file${done.loose === 1 ? " is" : "s are"} still loose in events/ and not used by any event.`}
+            </div>
+        );
+    }
+
+    return (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 p-4 rounded-lg bg-[#1f1f1f] border border-sky-700/60 text-sm">
+            <div className="flex items-start gap-3">
+                <FolderTree className="w-5 h-5 shrink-0 text-sky-300 mt-0.5" />
+                <p className="text-gray-300">
+                    <span className="font-semibold text-white">Tidy up storage.</span> Some uploads are still loose in the events folder.
+                    This moves them into <code className="text-sky-200">events/&lt;term&gt;/&lt;Event-Name&gt;/</code> (thumbnails in{" "}
+                    <code className="text-sky-200">thumbs/</code>) and updates their links. The website keeps working while it runs.
+                </p>
+            </div>
+            <button
+                type="button"
+                disabled={busy}
+                onClick={run}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-600 font-semibold disabled:opacity-50"
+            >
+                {busy && <Loader2 className="w-4 h-4 animate-spin" />} {busy ? "Moving files…" : "Tidy up"}
+            </button>
         </div>
     );
 }

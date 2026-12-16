@@ -1,3 +1,8 @@
+/*
+ * The events of the old hardcoded /events pages. Events are managed in the Events dashboard now
+ * (Firestore "eventYears"); this list stays because it is the allowlist for the migrated photo
+ * folders events/<year>/<slug>/ in Storage (lib/media/legacy.js) and the source of the one-time import.
+ */
 export const EVENTS_BY_YEAR = {
   "2526": [
     {

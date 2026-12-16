@@ -2,13 +2,14 @@
 
 import { useState } from "react";
 import { Eye, EyeOff, Trash2, MapPin, CalendarDays, Link2, Plus, X, Save, ChevronDown, Images, Film } from "lucide-react";
-import { updateEvent, deleteEvent, eventCover, countMedia, formatEventDate, slugify } from "@/services/events";
-import { StatusBadge, Field, inputCls } from "./ui";
+import { updateEvent, deleteEvent, eventCover, countMedia, formatEventDate, formatViews } from "@/services/events";
+import { StatusBadge, Field, inputCls, report } from "./ui";
 import MediaManager from "./MediaManager";
 
 const DESCRIPTION_MAX = 400;
 
-export default function EventEditor({ yearId, event }) {
+export default function EventEditor({ yearId, event, views }) {
+    const totalViews = views?.total || 0;
     const published = event.status === "published";
     const cover = eventCover(event);
     const c = countMedia(event.media);
@@ -16,7 +17,7 @@ export default function EventEditor({ yearId, event }) {
     const handleDelete = () => {
         const what = event.media.length ? ` and its ${c.photos} photos and ${c.videos} videos` : "";
         if (!confirm(`Delete "${event.title}"${what}? This cannot be undone.`)) return;
-        deleteEvent(yearId, event.id);
+        report(deleteEvent(yearId, event.id));
     };
 
     return (
@@ -41,12 +42,15 @@ export default function EventEditor({ yearId, event }) {
                             )}
                             <span className="inline-flex items-center gap-1.5"><Images className="w-4 h-4" /> {c.photos} photos</span>
                             <span className="inline-flex items-center gap-1.5"><Film className="w-4 h-4" /> {c.videos} videos</span>
+                            <span className="inline-flex items-center gap-1.5" title="Photo and video opens on the website, once per item per visit">
+                                <Eye className="w-4 h-4" /> {formatViews(totalViews)} view{totalViews === 1 ? "" : "s"}
+                            </span>
                         </div>
                     </div>
                     <div className="flex gap-2">
                         <button
                             type="button"
-                            onClick={() => updateEvent(yearId, event.id, { status: published ? "draft" : "published" })}
+                            onClick={() => report(updateEvent(yearId, event.id, { status: published ? "draft" : "published" }))}
                             className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg font-semibold text-sm transition ${
                                 published ? "bg-black/50 hover:bg-black/70 border border-gray-600" : "bg-green-700 hover:bg-green-600"
                             }`}
@@ -69,7 +73,7 @@ export default function EventEditor({ yearId, event }) {
 
             <DetailsCard yearId={yearId} event={event} />
 
-            <MediaManager yearId={yearId} event={event} />
+            <MediaManager yearId={yearId} event={event} views={views} />
         </div>
     );
 }
@@ -85,6 +89,7 @@ function DetailsCard({ yearId, event }) {
     const [form, setForm] = useState(initial);
     const [open, setOpen] = useState(!event.description && event.media.length === 0);
     const [saved, setSaved] = useState(false);
+    const [saving, setSaving] = useState(false);
 
     const dirty = JSON.stringify(form) !== JSON.stringify(initial());
     const set = (patch) => {
@@ -102,9 +107,16 @@ function DetailsCard({ yearId, event }) {
             description: form.description.trim(),
             links: form.links.filter((l) => l.url.trim()).map((l) => ({ ...l, label: l.label.trim() || "Link", url: l.url.trim() })),
         };
-        await updateEvent(yearId, event.id, { ...clean, slug: slugify(clean.title) || event.slug });
-        setForm(clean);
-        setSaved(true);
+        setSaving(true);
+        try {
+            await updateEvent(yearId, event.id, clean);
+            setForm(clean);
+            setSaved(true);
+        } catch (err) {
+            alert(err.message);
+        } finally {
+            setSaving(false);
+        }
     };
 
     return (
@@ -205,10 +217,10 @@ function DetailsCard({ yearId, event }) {
                         </button>
                         <button
                             type="submit"
-                            disabled={!dirty}
+                            disabled={!dirty || saving}
                             className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-purple-600 hover:bg-purple-500 font-semibold text-sm disabled:opacity-40"
                         >
-                            <Save className="w-4 h-4" /> Save details
+                            <Save className="w-4 h-4" /> {saving ? "Saving…" : "Save details"}
                         </button>
                     </div>
                 </div>

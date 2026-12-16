@@ -2,19 +2,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { Search, Clock, Newspaper, X, CalendarDays, Images, ChevronDown } from "lucide-react";
+import { Search, Clock, Newspaper, X, CalendarDays } from "lucide-react";
 import Heronews from "../../../../public/DefaultFormCardBackground.webp";
 import { subscribePublishedNews, formatNewsDate, readingTime, isShownOnNewsPage, htmlToText, DEFAULT_NEWS_COVER } from "@/services/news";
+import PublicEvents from "@/components/events/PublicEvents";
 
 const PAGE_SIZE = 9;
 const TABS = [
     { id: "news", label: "News", Icon: Newspaper },
     { id: "events", label: "Events", Icon: CalendarDays },
-];
-// newest first; the first one is shown by default on the Events tab
-const EVENT_YEARS = [
-    { id: "2627", label: "PPITSZ 2026–2027" },
-    { id: "2526", label: "PPITSZ 2025–2026" },
 ];
 
 function CoverImage({ src, alt, className = "" }) {
@@ -88,7 +84,7 @@ export default function NewsPage() {
         setTab(next);
         const url = new URL(window.location.href);
         if (next === "events") url.searchParams.set("tab", "events");
-        else url.searchParams.delete("tab");
+        else ["tab", "year", "event"].forEach((key) => url.searchParams.delete(key));
         window.history.replaceState(window.history.state, "", url);
     };
 
@@ -257,7 +253,7 @@ export default function NewsPage() {
                 <TabSwitcher active={tab} onChange={switchTab} />
 
                 {tab === "events" ? (
-                    <EventsComingSoon />
+                    <PublicEvents />
                 ) : loading ? (
                     <LoadingState />
                 ) : failed ? (
@@ -504,55 +500,6 @@ function TabSwitcher({ active, onChange }) {
                         </button>
                     );
                 })}
-            </div>
-        </div>
-    );
-}
-
-// placeholder until the event photos are moved to the new database
-function EventsComingSoon() {
-    const [year, setYear] = useState(EVENT_YEARS[0].id);
-    const yearLabel = EVENT_YEARS.find((y) => y.id === year)?.label;
-    return (
-        <div role="tabpanel" className="relative z-10">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
-                <div>
-                    <h2 className="text-sm font-bold tracking-[0.2em] text-white/70 uppercase mb-2">Event Highlights</h2>
-                    <p className="text-2xl md:text-3xl font-bold text-white">Relive every moment with PPITSZ</p>
-                </div>
-                <label className="relative self-start md:self-auto">
-                    <span className="sr-only">Choose a year term</span>
-                    <CalendarDays className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-amber-400 pointer-events-none" />
-                    <select
-                        value={year}
-                        onChange={(e) => setYear(e.target.value)}
-                        className="appearance-none cursor-pointer bg-white/10 hover:bg-white/15 border border-white/20 focus:border-amber-400 focus:outline-none rounded-full pl-10 pr-10 py-2 text-sm font-semibold text-white transition"
-                    >
-                        {EVENT_YEARS.map((y) => (
-                            <option key={y.id} value={y.id} className="bg-[#61090A] text-white">
-                                {y.label}
-                            </option>
-                        ))}
-                    </select>
-                    <ChevronDown className="w-4 h-4 absolute right-4 top-1/2 -translate-y-1/2 text-white/70 pointer-events-none" />
-                </label>
-            </div>
-
-            <div className="relative rounded-2xl border border-white/15 bg-[#61090A] overflow-hidden shadow-2xl">
-                {/* faded gallery skeleton behind the message */}
-                <div aria-hidden className="grid grid-cols-2 md:grid-cols-4 gap-4 p-6 opacity-30">
-                    {[180, 240, 200, 260, 220, 170, 250, 190].map((h, i) => (
-                        <div key={i} style={{ height: h }} className="rounded-xl bg-white/10" />
-                    ))}
-                </div>
-                <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6 bg-gradient-to-b from-[#61090A]/60 via-[#61090A]/90 to-[#61090A]/60">
-                    <Images className="w-14 h-14 text-amber-400 mb-5" />
-                    <h3 className="text-2xl md:text-3xl font-black uppercase tracking-wide text-white mb-3">Coming Soon</h3>
-                    <p className="text-white/75 max-w-md leading-relaxed">
-                        We&apos;re moving our event photo galleries to a new home. Check back soon for the documentation
-                        of every {yearLabel} event!
-                    </p>
-                </div>
             </div>
         </div>
     );

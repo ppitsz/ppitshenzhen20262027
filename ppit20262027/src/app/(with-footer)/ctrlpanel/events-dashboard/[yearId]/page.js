@@ -8,16 +8,20 @@ import {
 } from "lucide-react";
 import {
     useEventYear, updateYear, deleteYear, addEvent, moveEvent, eventCover, countMedia, formatEventDate, yearStats,
+    subscribeYearViews, formatViews,
 } from "@/services/events";
-import { PreviewBanner, Modal, StatusBadge, Field, inputCls } from "@/components/events/ui";
+import { Modal, StatusBadge, Field, inputCls, LoadingPanel, ErrorBanner, report } from "@/components/events/ui";
 import EventEditor from "@/components/events/EventEditor";
 
 export default function EventYearPage({ params }) {
     const { yearId } = use(params);
     const router = useRouter();
-    const year = useEventYear(yearId);
+    const { year, error } = useEventYear(yearId);
     const [selectedId, setSelectedId] = useState(null);
     const [adding, setAdding] = useState(false);
+    const [views, setViews] = useState({});
+
+    useEffect(() => subscribeYearViews(yearId, setViews), [yearId]);
 
     // keep ?event=<id> in the URL so a refresh/shared link opens the same event
     useEffect(() => {
@@ -31,6 +35,7 @@ export default function EventYearPage({ params }) {
         window.history.replaceState(window.history.state, "", url);
     };
 
+    if (year === undefined) return <LoadingPanel />;
     if (!year) {
         return (
             <div className="text-center text-white py-24 font-montserrat">
@@ -48,8 +53,8 @@ export default function EventYearPage({ params }) {
 
     const handleDeleteYear = () => {
         if (!confirm(`Delete the ${year.label} term and everything in it? This cannot be undone.`)) return;
-        deleteYear(year.id);
         router.push("/ctrlpanel/events-dashboard");
+        report(deleteYear(year.id));
     };
 
     return (
@@ -76,7 +81,7 @@ export default function EventYearPage({ params }) {
                 <div className="flex gap-2">
                     <button
                         type="button"
-                        onClick={() => updateYear(year.id, { status: published ? "draft" : "published" })}
+                        onClick={() => report(updateYear(year.id, { status: published ? "draft" : "published" }))}
                         className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg font-semibold transition ${
                             published ? "bg-[#2a2a2a] hover:bg-gray-700" : "bg-green-700 hover:bg-green-600"
                         }`}
@@ -96,7 +101,12 @@ export default function EventYearPage({ params }) {
                 </div>
             </div>
 
-            <PreviewBanner />
+            <ErrorBanner error={error} />
+            {published && year.events.length > 0 && year.events.every((e) => e.status !== "published") && (
+                <p className="mb-6 p-3 rounded-lg bg-yellow-950/40 border border-yellow-800 text-yellow-100 text-sm">
+                    This term is published, but none of its events are, so the website shows it as empty. Publish the events that are ready.
+                </p>
+            )}
 
             <div className="grid grid-cols-1 lg:grid-cols-[18rem_minmax(0,1fr)] gap-6 items-start">
                 {/* Event list */}
@@ -121,7 +131,7 @@ export default function EventYearPage({ params }) {
                         <ul className="max-h-[70vh] overflow-y-auto divide-y divide-gray-800">
                             {year.events.map((e, i) => {
                                 const active = selected?.id === e.id;
-                                const cover = eventCover(e);
+                                const cover = eventCover(e, { thumb: true });
                                 const c = countMedia(e.media);
                                 return (
                                     <li key={e.id} className={`group flex items-center gap-2 pr-1 ${active ? "bg-purple-600/20" : "hover:bg-[#262626]"}`}>
@@ -154,6 +164,7 @@ export default function EventYearPage({ params }) {
                                                 <div className="text-xs text-gray-500 flex gap-2">
                                                     <span className="inline-flex items-center gap-0.5"><Images className="w-3 h-3" /> {c.photos}</span>
                                                     <span className="inline-flex items-center gap-0.5"><Film className="w-3 h-3" /> {c.videos}</span>
+                                                    <span className="inline-flex items-center gap-0.5"><Eye className="w-3 h-3" /> {formatViews(views[e.id]?.total || 0)}</span>
                                                 </div>
                                             </div>
                                         </button>
@@ -161,7 +172,7 @@ export default function EventYearPage({ params }) {
                                             <button
                                                 type="button"
                                                 disabled={i === 0}
-                                                onClick={() => moveEvent(year.id, e.id, -1)}
+                                                onClick={() => report(moveEvent(year.id, e.id, -1))}
                                                 title="Move up"
                                                 aria-label="Move up"
                                                 className="p-1 rounded text-gray-400 hover:text-white hover:bg-gray-700 disabled:opacity-20"
@@ -171,7 +182,7 @@ export default function EventYearPage({ params }) {
                                             <button
                                                 type="button"
                                                 disabled={i === year.events.length - 1}
-                                                onClick={() => moveEvent(year.id, e.id, 1)}
+                                                onClick={() => report(moveEvent(year.id, e.id, 1))}
                                                 title="Move down"
                                                 aria-label="Move down"
                                                 className="p-1 rounded text-gray-400 hover:text-white hover:bg-gray-700 disabled:opacity-20"
@@ -198,7 +209,7 @@ export default function EventYearPage({ params }) {
                 {/* Selected event */}
                 <main className="min-w-0">
                     {selected ? (
-                        <EventEditor key={selected.id} yearId={year.id} event={selected} />
+                        <EventEditor key={selected.id} yearId={year.id} event={selected} views={views[selected.id]} />
                     ) : (
                         <div className="text-center py-24 px-6 bg-[#1f1f1f] border border-dashed border-gray-600 rounded-xl">
                             <CalendarDays className="w-12 h-12 mx-auto text-gray-600 mb-3" />
@@ -219,9 +230,13 @@ export default function EventYearPage({ params }) {
                 <NewEventModal
                     onClose={() => setAdding(false)}
                     onCreate={async (fields) => {
-                        const e = await addEvent(year.id, fields);
-                        select(e.id);
-                        setAdding(false);
+                        try {
+                            const e = await addEvent(year.id, fields);
+                            select(e.id);
+                            setAdding(false);
+                        } catch (err) {
+                            alert(err.message);
+                        }
                     }}
                 />
             )}
@@ -250,7 +265,7 @@ function ThemeEditor({ year }) {
     }
 
     const save = () => {
-        updateYear(year.id, { theme: value.trim() });
+        report(updateYear(year.id, { theme: value }));
         setEditing(false);
     };
 

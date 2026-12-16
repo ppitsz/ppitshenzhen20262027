@@ -1,15 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
     UploadCloud, Link2, Images, Film, Star, Trash2, ChevronLeft, ChevronRight, X, CheckSquare, Square, Play, Loader2,
-    MessageSquareText, AlertTriangle, ExternalLink,
+    MessageSquareText, AlertTriangle, ExternalLink, Eye, Maximize,
 } from "lucide-react";
 import {
-    uploadMedia, addVideoLink, updateMedia, deleteMedia, moveMedia, updateEvent, parseVideoLink, countMedia, formatBytes, formatDuration,
-    PROVIDER_LABEL, MAX_PHOTO_MB, MAX_VIDEO_MB,
+    uploadFiles, addVideoLink, updateMedia, deleteMedia, moveMedia, updateEvent, parseVideoLink, countMedia, formatBytes, mediaThumb,
+    formatDuration, formatViews, PROVIDER_LABEL, MAX_PHOTO_MB, MAX_VIDEO_MB, VIDEO_TYPES,
 } from "@/services/events";
-import { inputCls } from "./ui";
+import { inputCls, report } from "./ui";
+import { useIncremental } from "./useIncremental";
+import ZoomableImage, { enterFullscreen } from "./ZoomableImage";
 
 const FILTERS = [
     { key: "all", label: "All" },
@@ -17,7 +20,7 @@ const FILTERS = [
     { key: "video", label: "Videos", Icon: Film },
 ];
 
-export default function MediaManager({ yearId, event }) {
+export default function MediaManager({ yearId, event, views }) {
     const [filter, setFilter] = useState("all");
     const [selecting, setSelecting] = useState(false);
     const [selected, setSelected] = useState(() => new Set());
@@ -25,6 +28,9 @@ export default function MediaManager({ yearId, event }) {
 
     const counts = countMedia(event.media);
     const items = filter === "all" ? event.media : event.media.filter((m) => m.type === filter);
+    // the grid shows 24 items at a time and adds more while scrolling
+    const { count, more, sentinel } = useIncremental(items.length, { page: 24, resetKey: `${event.id}:${filter}` });
+    const mediaViews = views?.media || {};
     const coverId = event.coverId || event.media.find((m) => m.type === "photo")?.id;
 
     const toggle = (id) =>
@@ -39,7 +45,7 @@ export default function MediaManager({ yearId, event }) {
     };
     const deleteSelected = () => {
         if (!confirm(`Delete ${selected.size} item${selected.size === 1 ? "" : "s"}? This cannot be undone.`)) return;
-        deleteMedia(yearId, event.id, [...selected]);
+        report(deleteMedia(yearId, event.id, [...selected]));
         stopSelecting();
     };
 
@@ -47,7 +53,10 @@ export default function MediaManager({ yearId, event }) {
         <section className="bg-[#1f1f1f] border border-gray-700 rounded-xl">
             <div className="px-5 py-4 border-b border-gray-700">
                 <h3 className="font-bold">Documentation</h3>
-                <p className="text-sm text-gray-400">Photos and videos from this event, shown in this order on the website.</p>
+                <p className="text-sm text-gray-400">
+                    Photos and videos from this event, shown in this order on the website. Photos are resized to 2048 px for the
+                    web; put full-resolution sets in the event&apos;s download links.
+                </p>
             </div>
 
             <div className="p-5 grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_20rem] gap-4">
@@ -119,10 +128,11 @@ export default function MediaManager({ yearId, event }) {
                     </div>
                 ) : (
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 2xl:grid-cols-5 gap-3">
-                        {items.map((m) => (
+                        {items.slice(0, count).map((m) => (
                             <MediaTile
                                 key={m.id}
                                 media={m}
+                                views={mediaViews[m.id] || 0}
                                 isCover={m.id === coverId}
                                 canMoveBack={event.media[0]?.id !== m.id}
                                 canMoveForward={event.media.at(-1)?.id !== m.id}
@@ -130,11 +140,16 @@ export default function MediaManager({ yearId, event }) {
                                 selected={selected.has(m.id)}
                                 onToggle={() => toggle(m.id)}
                                 onOpen={() => setViewerIndex(items.indexOf(m))}
-                                onCover={() => updateEvent(yearId, event.id, { coverId: m.id })}
-                                onMove={(d) => moveMedia(yearId, event.id, m.id, d)}
-                                onDelete={() => confirm("Delete this item?") && deleteMedia(yearId, event.id, [m.id])}
+                                onCover={() => report(updateEvent(yearId, event.id, { coverId: m.id }))}
+                                onMove={(d) => report(moveMedia(yearId, event.id, m.id, d))}
+                                onDelete={() => confirm("Delete this item?") && report(deleteMedia(yearId, event.id, [m.id]))}
                             />
                         ))}
+                    </div>
+                )}
+                {more && (
+                    <div ref={sentinel} className="pt-6 text-center text-sm text-gray-500">
+                        Loading more… ({count} of {items.length})
                     </div>
                 )}
             </div>
@@ -142,10 +157,11 @@ export default function MediaManager({ yearId, event }) {
             {viewerIndex !== null && items[viewerIndex] && (
                 <Viewer
                     items={items}
+                    views={mediaViews}
                     index={viewerIndex}
                     onIndex={setViewerIndex}
                     onClose={() => setViewerIndex(null)}
-                    onCaption={(id, caption) => updateMedia(yearId, event.id, id, { caption })}
+                    onCaption={(id, caption) => report(updateMedia(yearId, event.id, id, { caption }))}
                 />
             )}
         </section>
@@ -165,20 +181,24 @@ function Dropzone({ yearId, eventId }) {
         const ok = [];
         const bad = [];
         for (const f of files) {
-            const isVideo = f.type.startsWith("video/");
-            const isImage = f.type.startsWith("image/");
-            const limit = isVideo ? MAX_VIDEO_MB : MAX_PHOTO_MB;
-            if (!isVideo && !isImage) bad.push(`${f.name}: not a photo or video`);
-            else if (f.size > limit * 1024 * 1024) bad.push(`${f.name}: larger than ${limit} MB`);
+            if (f.type.startsWith("video/")) {
+                if (f.size > MAX_VIDEO_MB * 1024 * 1024) {
+                    bad.push(`${f.name}: videos over ${MAX_VIDEO_MB} MB can't be uploaded here. Put it on YouTube, Bilibili or Google Drive and paste the link instead.`);
+                } else if (!VIDEO_TYPES.includes(f.type)) {
+                    bad.push(`${f.name}: use an MP4, MOV or WebM video, or paste a YouTube, Bilibili or Drive link instead.`);
+                } else ok.push(f);
+            } else if (!f.type.startsWith("image/")) bad.push(`${f.name}: not a photo or video`);
+            else if (f.size > MAX_PHOTO_MB * 1024 * 1024) bad.push(`${f.name}: larger than ${MAX_PHOTO_MB} MB`);
             else ok.push(f);
         }
         setErrors(bad);
         if (!ok.length) return;
         setQueue(ok.map((f) => ({ name: f.name, size: f.size, progress: 0 })));
         try {
-            await uploadMedia(yearId, eventId, ok, (i, progress) =>
-                setQueue((q) => q.map((item, j) => (j === i ? { ...item, progress } : item)))
-            );
+            await uploadFiles(yearId, eventId, ok, {
+                onProgress: (i, progress) => setQueue((q) => q.map((item, j) => (j === i ? { ...item, progress } : item))),
+                onError: (i, message) => setErrors((e) => [...e, `${ok[i].name}: ${message}`]),
+            });
         } catch (err) {
             setErrors((e) => [...e, err.message]);
         } finally {
@@ -213,7 +233,7 @@ function Dropzone({ yearId, eventId }) {
                     ref={inputRef}
                     type="file"
                     multiple
-                    accept="image/*,video/*"
+                    accept={`image/*,${VIDEO_TYPES.join(",")}`}
                     className="hidden"
                     onChange={(e) => {
                         handleFiles(e.target.files);
@@ -245,7 +265,8 @@ function Dropzone({ yearId, eventId }) {
                             or <span className="text-purple-300 underline">browse files</span>
                         </p>
                         <p className="text-xs text-gray-500 mt-2">
-                            Photos up to {MAX_PHOTO_MB} MB · videos up to {MAX_VIDEO_MB} MB. For longer videos, paste a link instead.
+                            Photos up to {MAX_PHOTO_MB} MB · MP4, MOV or WebM videos up to {MAX_VIDEO_MB} MB. Longer videos: paste a link on
+                            the right.
                         </p>
                     </>
                 )}
@@ -253,7 +274,7 @@ function Dropzone({ yearId, eventId }) {
             {errors.length > 0 && (
                 <div className="mt-2 p-3 rounded-lg bg-red-950/50 border border-red-800 text-sm text-red-200">
                     <div className="flex items-center gap-2 font-semibold mb-1">
-                        <AlertTriangle className="w-4 h-4" /> Some files were skipped
+                        <AlertTriangle className="w-4 h-4" /> Some files weren&apos;t added
                     </div>
                     <ul className="list-disc pl-5 text-xs space-y-0.5">
                         {errors.map((e, i) => (
@@ -290,7 +311,10 @@ function VideoLinkForm({ yearId, eventId }) {
                 <p className="font-semibold flex items-center gap-2">
                     <Link2 className="w-4 h-4 text-purple-300" /> Add a video link
                 </p>
-                <p className="text-xs text-gray-500">YouTube, Bilibili or Google Drive links are embedded on the page.</p>
+                <p className="text-xs text-gray-500">
+                    For videos over {MAX_VIDEO_MB} MB. YouTube, Bilibili or Google Drive videos play right on the page (YouTube and
+                    Drive need a VPN in mainland China; Bilibili doesn&apos;t).
+                </p>
             </div>
             <div>
                 <input
@@ -328,8 +352,8 @@ function VideoLinkForm({ yearId, eventId }) {
 
 // ---------- grid tile ----------
 
-function MediaTile({ media: m, isCover, canMoveBack, canMoveForward, selecting, selected, onToggle, onOpen, onCover, onMove, onDelete }) {
-    const thumb = m.type === "photo" ? m.url : m.thumbnail;
+function MediaTile({ media: m, views, isCover, canMoveBack, canMoveForward, selecting, selected, onToggle, onOpen, onCover, onMove, onDelete }) {
+    const thumb = mediaThumb(m);
 
     return (
         <div
@@ -371,6 +395,14 @@ function MediaTile({ media: m, isCover, canMoveBack, canMoveForward, selecting, 
                     <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-black/70">{PROVIDER_LABEL[m.provider]}</span>
                 )}
             </div>
+            {!selecting && views > 0 && (
+                <span
+                    title={`${views} view${views === 1 ? "" : "s"}`}
+                    className="absolute top-1.5 right-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-black/70 inline-flex items-center gap-1 pointer-events-none"
+                >
+                    <Eye className="w-3 h-3" /> {formatViews(views)}
+                </span>
+            )}
             {selecting && (
                 <span className="absolute top-1.5 right-1.5 pointer-events-none">
                     {selected ? <CheckSquare className="w-5 h-5 text-purple-400 bg-black/60 rounded" /> : <Square className="w-5 h-5 text-white/80 bg-black/40 rounded" />}
@@ -426,8 +458,11 @@ function TileBtn({ title, onClick, disabled, danger, children }) {
 
 // ---------- full-screen viewer ----------
 
-function Viewer({ items, index, onIndex, onClose, onCaption }) {
+function Viewer({ items, views, index, onIndex, onClose, onCaption }) {
     const m = items[index];
+    const mediaRef = useRef(null);
+    const itemViews = views[m.id] || 0;
+    const playable = m.type === "video" && (m.source === "upload" || m.embedUrl);
     const [caption, setCaption] = useState(m.caption);
     useEffect(() => setCaption(m.caption), [m.id, m.caption]);
 
@@ -446,40 +481,74 @@ function Viewer({ items, index, onIndex, onClose, onCaption }) {
 
     const saveCaption = () => caption !== m.caption && onCaption(m.id, caption.trim());
 
-    return (
-        <div className="fixed inset-0 z-[95] bg-black/95 flex flex-col text-white font-montserrat">
+    // rendered into <body> so the fixed site header can never cover it
+    return createPortal(
+        <div className="fixed inset-0 z-[1100] bg-black/95 flex flex-col text-white font-montserrat" role="dialog" aria-modal="true">
             <div className="flex items-center justify-between px-4 py-3">
                 <span className="text-sm text-gray-400">
                     {index + 1} / {items.length}
                     {m.name && <span className="ml-3 text-gray-500">{m.name}</span>}
                     {m.size > 0 && <span className="ml-2 text-gray-600">{formatBytes(m.size)}</span>}
+                    <span className="ml-3 inline-flex items-center gap-1 text-gray-400">
+                        <Eye className="w-3.5 h-3.5" /> {formatViews(itemViews)} view{itemViews === 1 ? "" : "s"}
+                    </span>
                 </span>
                 <div className="flex items-center gap-1">
+                    {playable && (
+                        <button
+                            type="button"
+                            onClick={() => enterFullscreen(mediaRef.current)}
+                            aria-label="Fullscreen"
+                            title="Fullscreen"
+                            className="p-2.5 rounded-full bg-white/10 hover:bg-white/25 transition"
+                        >
+                            <Maximize className="w-5 h-5" />
+                        </button>
+                    )}
                     {m.source === "link" && (
                         <a href={m.url} target="_blank" rel="noopener noreferrer" title="Open original" className="p-2 rounded-lg hover:bg-white/10">
                             <ExternalLink className="w-5 h-5" />
                         </a>
                     )}
-                    <button type="button" onClick={onClose} aria-label="Close" className="p-2 rounded-lg hover:bg-white/10">
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        aria-label="Close"
+                        title="Close (Esc)"
+                        className="p-2.5 rounded-full bg-white/10 hover:bg-white/25 transition"
+                    >
                         <X className="w-6 h-6" />
                     </button>
                 </div>
             </div>
 
-            <div className="relative flex-1 min-h-0 flex items-center justify-center px-14">
+            <div
+                className="relative flex-1 min-h-0 flex items-center justify-center px-14"
+                onClick={(e) => e.target === e.currentTarget && onClose()}
+            >
                 {items.length > 1 && (
-                    <button type="button" onClick={() => go(-1)} aria-label="Previous" className="absolute left-2 p-2 rounded-full bg-white/10 hover:bg-white/20">
+                    <button type="button" onClick={() => go(-1)} aria-label="Previous" className="absolute left-2 z-10 p-2 rounded-full bg-white/10 hover:bg-white/20">
                         <ChevronLeft className="w-6 h-6" />
                     </button>
                 )}
                 {m.type === "photo" ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={m.url} alt={m.caption || ""} className="max-w-full max-h-full object-contain rounded" />
+                    <ZoomableImage key={m.id} src={m.url} alt={m.caption || ""} onBackgroundClick={onClose} />
                 ) : m.source === "upload" ? (
-                    <video key={m.id} src={m.url} poster={m.thumbnail || undefined} controls autoPlay className="max-w-full max-h-full rounded" />
+                    <video
+                        key={m.id}
+                        ref={mediaRef}
+                        src={m.url}
+                        poster={m.thumbnail || undefined}
+                        controls
+                        autoPlay
+                        playsInline
+                        preload="metadata"
+                        className="max-w-full max-h-full rounded bg-black"
+                    />
                 ) : m.embedUrl ? (
                     <iframe
                         key={m.id}
+                        ref={mediaRef}
                         src={m.embedUrl}
                         title={m.caption || "Video"}
                         allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; fullscreen"
@@ -492,7 +561,7 @@ function Viewer({ items, index, onIndex, onClose, onCaption }) {
                     </a>
                 )}
                 {items.length > 1 && (
-                    <button type="button" onClick={() => go(1)} aria-label="Next" className="absolute right-2 p-2 rounded-full bg-white/10 hover:bg-white/20">
+                    <button type="button" onClick={() => go(1)} aria-label="Next" className="absolute right-2 z-10 p-2 rounded-full bg-white/10 hover:bg-white/20">
                         <ChevronRight className="w-6 h-6" />
                     </button>
                 )}
@@ -518,6 +587,7 @@ function Viewer({ items, index, onIndex, onClose, onCaption }) {
                     />
                 </div>
             </div>
-        </div>
+        </div>,
+        document.body
     );
 }

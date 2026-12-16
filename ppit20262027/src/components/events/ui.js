@@ -1,16 +1,35 @@
 "use client";
 
 import { useEffect } from "react";
-import { FlaskConical, X } from "lucide-react";
+import { AlertTriangle, Loader2, X } from "lucide-react";
 
-export function PreviewBanner() {
+/** Runs a save and shows an alert if it fails (the live data then simply stays as it was). */
+export function report(promise) {
+    return Promise.resolve(promise).catch((err) => {
+        console.error(err);
+        alert(err?.message || "Something went wrong. Please try again.");
+    });
+}
+
+export function LoadingPanel({ text = "Loading events…" }) {
     return (
-        <div className="mb-6 flex items-start gap-3 p-4 rounded-lg bg-amber-950/40 border border-amber-700/60 text-amber-100 text-sm">
-            <FlaskConical className="w-5 h-5 shrink-0 text-amber-400 mt-0.5" />
+        <div className="flex items-center justify-center gap-3 py-24 text-gray-400 font-montserrat">
+            <Loader2 className="w-5 h-5 animate-spin" /> {text}
+        </div>
+    );
+}
+
+export function ErrorBanner({ error }) {
+    if (!error) return null;
+    const denied = error.code === "permission-denied";
+    return (
+        <div className="mb-6 flex items-start gap-3 p-4 rounded-lg bg-red-950/50 border border-red-800 text-red-100 text-sm">
+            <AlertTriangle className="w-5 h-5 shrink-0 text-red-400 mt-0.5" />
             <p>
-                <span className="font-semibold">Preview mode.</span> The events database isn&apos;t connected yet, so nothing here is
-                saved. Changes and uploads only last until you refresh the page, and the public Events tab still shows
-                &ldquo;Coming Soon&rdquo;.
+                <span className="font-semibold">Couldn&apos;t load the events.</span>{" "}
+                {denied
+                    ? "The database refused access. Check that you're signed in as an admin and that the Firestore rules for eventYears are in place."
+                    : "Check your connection and refresh the page."}
             </p>
         </div>
     );
