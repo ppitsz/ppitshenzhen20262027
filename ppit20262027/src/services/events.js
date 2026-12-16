@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from "react";
 import {
     collection,
+    deleteDoc,
     doc,
     getDoc,
     getDocs,
@@ -211,7 +212,6 @@ export function yearStats(year) {
 const yearRef = (yearId) => doc(db, YEARS_COLLECTION, yearId);
 const eventsCol = (yearId) => collection(db, YEARS_COLLECTION, yearId, "events");
 const eventRef = (yearId, eventId) => doc(db, YEARS_COLLECTION, yearId, "events", eventId);
-const viewsRef = (yearId, eventId) => doc(db, VIEWS_COLLECTION, `${yearId}_${eventId}`);
 
 function normalizeYear(id, data) {
     const startYear = Number(data.startYear) || 2000 + Number(id.slice(0, 2));
@@ -403,13 +403,21 @@ export async function deleteYear(yearId) {
     const snap = await getDocs(eventsCol(yearId));
     const paths = snap.docs.flatMap((d) => storagePaths(d.data().media));
     const batch = writeBatch(db);
-    snap.docs.forEach((d) => {
-        batch.delete(d.ref);
-        batch.delete(viewsRef(yearId, d.id));
-    });
+    snap.docs.forEach((d) => batch.delete(d.ref));
     batch.delete(yearRef(yearId));
     await batch.commit();
+    await removeViews({ yearId });
     await removeFiles(paths);
+}
+
+// View counts are server-only in the Firestore rules, so the admin API removes them.
+// Like files, a failed clean-up only leaves an unused counter behind.
+async function removeViews(body) {
+    try {
+        await storageRequest({ action: "deleteViews", ...body });
+    } catch (err) {
+        console.warn("Could not delete event view counts:", err);
+    }
 }
 
 // ---------- admin: events ----------
@@ -496,10 +504,8 @@ async function eventFolderPath(yearId, eventId) {
 export async function deleteEvent(yearId, eventId) {
     const snap = await getDoc(eventRef(yearId, eventId));
     if (!snap.exists()) return;
-    const batch = writeBatch(db);
-    batch.delete(snap.ref);
-    batch.delete(viewsRef(yearId, eventId));
-    await batch.commit();
+    await deleteDoc(snap.ref);
+    await removeViews({ yearId, eventId });
     await removeFiles(storagePaths(snap.data().media));
 }
 
