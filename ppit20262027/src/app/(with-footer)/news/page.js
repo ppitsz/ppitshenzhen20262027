@@ -2,11 +2,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { Search, Clock, Newspaper, X } from "lucide-react";
+import { Search, Clock, Newspaper, X, CalendarDays } from "lucide-react";
 import Heronews from "../../../../public/DefaultFormCardBackground.webp";
 import { subscribePublishedNews, formatNewsDate, readingTime, isShownOnNewsPage, htmlToText, DEFAULT_NEWS_COVER } from "@/services/news";
+import PublicEvents from "@/components/events/PublicEvents";
 
 const PAGE_SIZE = 9;
+const TABS = [
+    { id: "news", label: "News", Icon: Newspaper },
+    { id: "events", label: "Events", Icon: CalendarDays },
+];
 
 function CoverImage({ src, alt, className = "" }) {
     // eslint-disable-next-line @next/next/no-img-element
@@ -69,6 +74,19 @@ export default function NewsPage() {
     const [selectedCategory, setSelectedCategory] = useState("All");
     const [search, setSearch] = useState("");
     const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+    const [tab, setTab] = useState("news");
+
+    // keep ?tab=events in the URL (shareable + survives refresh)
+    useEffect(() => {
+        if (new URLSearchParams(window.location.search).get("tab") === "events") setTab("events");
+    }, []);
+    const switchTab = (next) => {
+        setTab(next);
+        const url = new URL(window.location.href);
+        if (next === "events") url.searchParams.set("tab", "events");
+        else ["tab", "year", "event"].forEach((key) => url.searchParams.delete(key));
+        window.history.replaceState(window.history.state, "", url);
+    };
 
     useEffect(() => {
         const unsub = subscribePublishedNews(
@@ -159,7 +177,8 @@ export default function NewsPage() {
     useEffect(() => {
         const onKey = (e) => {
             const typing = ["INPUT", "TEXTAREA"].includes(document.activeElement?.tagName);
-            if (e.key === "/" && !typing) {
+            // the search box only exists on the News tab
+            if (e.key === "/" && !typing && searchRef.current) {
                 e.preventDefault();
                 searchRef.current?.focus();
                 searchRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -205,7 +224,7 @@ export default function NewsPage() {
                         <Link
                             href="#latest-news"
                             className="animate-bounce drop-shadow-lg !smooth-scroll text-white hover:text-amber-400 transition-colors"
-                            aria-label="Scroll down to latest news"
+                            aria-label="Scroll down to news and events"
                         >
                             <svg width="56" height="100" viewBox="0 0 24 24" fill="none" className="stroke-current">
                                 <path d="M7 10L12 15L17 10" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -231,19 +250,23 @@ export default function NewsPage() {
                 <div className="absolute top-0 right-0 h-full w-[120px] sm:w-[230px] bg-[url('/Home/motif_batik_hp.webp')] sm:bg-[url('/Home/motif_batik.webp')] opacity-10 bg-repeat-y pointer-events-none z-0" />
                 <div className="absolute top-0 left-0 h-full w-[120px] sm:w-[230px] scale-x-[-1] bg-[url('/Home/motif_batik_hp.webp')] sm:bg-[url('/Home/motif_batik.webp')] opacity-10 bg-repeat-y pointer-events-none z-0" />
 
-                {loading ? (
+                <TabSwitcher active={tab} onChange={switchTab} />
+
+                {tab === "events" ? (
+                    <PublicEvents />
+                ) : loading ? (
                     <LoadingState />
                 ) : failed ? (
                     <EmptyState text="We couldn't load the news right now. Please try again later." />
                 ) : articles.length === 0 ? (
-                    <EmptyState text="No news yet — stay tuned for upcoming events and stories!" />
+                    <EmptyState text="No news yet — stay tuned for upcoming stories!" />
                 ) : (
                     <>
                         {/* FEATURED / LATEST NEWS BANNER */}
                         {featuredArticle && (
                             <div className="mb-16 relative z-10">
                                 <h2 className="text-sm font-bold tracking-[0.2em] text-white/70 uppercase mb-4">
-                                    {featuredArticle.featured ? "Featured" : "Latest News / Event"}
+                                    {featuredArticle.featured ? "Featured" : "Latest News"}
                                 </h2>
                                 <Link
                                     href={`/news/${featuredArticle.slug}`}
@@ -316,7 +339,7 @@ export default function NewsPage() {
                                     {isSearching
                                         ? `${results.length} result${results.length === 1 ? "" : "s"} for “${search.trim()}”`
                                         : selectedCategory === "All"
-                                        ? "All News & Events"
+                                        ? "All News"
                                         : selectedCategory}
                                     {isSearching && selectedCategory !== "All" && (
                                         <span className="text-white/50 normal-case font-medium text-base"> in {selectedCategory}</span>
@@ -332,8 +355,8 @@ export default function NewsPage() {
                                         value={search}
                                         onChange={(e) => setSearch(e.target.value)}
                                         onKeyDown={(e) => e.key === "Escape" && setSearch("")}
-                                        placeholder="Search news & events…"
-                                        aria-label="Search news and events"
+                                        placeholder="Search news…"
+                                        aria-label="Search news"
                                         className="w-full bg-white/10 border border-white/20 rounded-full pl-10 pr-10 py-2.5 text-sm text-white placeholder-white/50 focus:outline-none focus:border-amber-400 focus:bg-white/15 transition [&::-webkit-search-cancel-button]:hidden"
                                     />
                                     {search ? (
@@ -444,6 +467,39 @@ export default function NewsPage() {
                         </div>
                     </>
                 )}
+            </div>
+        </div>
+    );
+}
+
+function TabSwitcher({ active, onChange }) {
+    return (
+        <div className="relative z-10 flex justify-center mb-12">
+            <div
+                role="tablist"
+                aria-label="News and events"
+                className="inline-flex items-center gap-1 p-1.5 rounded-full bg-black/25 border border-white/15 shadow-lg backdrop-blur-sm"
+            >
+                {TABS.map(({ id, label, Icon }) => {
+                    const selected = active === id;
+                    return (
+                        <button
+                            key={id}
+                            type="button"
+                            role="tab"
+                            aria-selected={selected}
+                            onClick={() => onChange(id)}
+                            className={`inline-flex items-center gap-2 px-6 sm:px-8 py-2.5 rounded-full text-sm sm:text-base font-bold uppercase tracking-wider transition duration-200 ${
+                                selected
+                                    ? "bg-amber-400 text-red-950 shadow-md"
+                                    : "text-white/75 hover:text-white hover:bg-white/10"
+                            }`}
+                        >
+                            <Icon className="w-4 h-4" />
+                            {label}
+                        </button>
+                    );
+                })}
             </div>
         </div>
     );

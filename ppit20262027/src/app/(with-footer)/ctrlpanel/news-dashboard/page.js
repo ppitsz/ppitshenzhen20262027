@@ -96,7 +96,7 @@ export default function NewsDashboardPage() {
             <div className="flex flex-wrap items-end justify-between gap-4 mb-8">
                 <div>
                     <h1 className="text-3xl md:text-4xl font-bold flex items-center gap-3">
-                        <Newspaper className="w-8 h-8 text-purple-400" /> News & Events
+                        <Newspaper className="w-8 h-8 text-purple-400" /> News
                     </h1>
                     <p className="text-gray-400 mt-1">
                         Create, edit and publish articles. Published articles appear instantly on <code>/news</code> and the homepage carousel.
