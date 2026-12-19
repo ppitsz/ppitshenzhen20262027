@@ -2,10 +2,10 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { CalendarDays, Plus, Images, Film, Trash2, Eye, EyeOff, ChevronRight, FolderOpen, FolderTree, History, Loader2 } from "lucide-react";
+import { CalendarDays, Plus, Images, Film, Trash2, Eye, EyeOff, ChevronRight, FolderOpen, FolderTree, History, Loader2, Zap } from "lucide-react";
 import {
     useEventYears, createYear, updateYear, deleteYear, yearStats, eventCover, termFromStartYear, importLegacyEvents, LEGACY_YEAR_IDS,
-    needsTidy, tidyStorage,
+    needsTidy, tidyStorage, countPhotosWithoutPreview, makeMissingPreviews,
 } from "@/services/events";
 import { Modal, StatusBadge, LoadingPanel, ErrorBanner, report } from "@/components/events/ui";
 
@@ -54,6 +54,7 @@ export default function EventsDashboardPage() {
             <ErrorBanner error={error} />
             <LegacyImportBanner years={years} />
             <TidyStorageBanner years={years} />
+            <PreviewsBanner years={years} />
 
             {/* Stats */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
@@ -276,6 +277,63 @@ function TidyStorageBanner({ years }) {
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-sky-700 hover:bg-sky-600 font-semibold disabled:opacity-50"
             >
                 {busy && <Loader2 className="w-4 h-4 animate-spin" />} {busy ? "Moving files…" : "Tidy up"}
+            </button>
+        </div>
+    );
+}
+
+// Shown while imported photos still have no thumbnail: until then every grid tile loads the full original.
+function PreviewsBanner({ years }) {
+    const [progress, setProgress] = useState(null); // { done, failed, total } while running
+    const [result, setResult] = useState(null);
+    const pending = countPhotosWithoutPreview(years);
+    if (!pending && !progress && !result) return null;
+
+    const run = async () => {
+        setResult(null);
+        setProgress({ done: 0, failed: 0, total: pending });
+        try {
+            setResult(await makeMissingPreviews(years, { onProgress: setProgress }));
+        } catch (err) {
+            alert(err.message);
+        } finally {
+            setProgress(null);
+        }
+    };
+
+    if (result && !pending) {
+        return (
+            <div className="mb-6 p-4 rounded-lg bg-green-950/40 border border-green-800 text-green-100 text-sm">
+                Made previews for {result.done} photo{result.done === 1 ? "" : "s"}. The event galleries now load the small versions.
+            </div>
+        );
+    }
+
+    return (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 p-4 rounded-lg bg-[#1f1f1f] border border-amber-700/60 text-sm">
+            <div className="flex items-start gap-3">
+                <Zap className="w-5 h-5 shrink-0 text-amber-300 mt-0.5" />
+                <p className="text-gray-300">
+                    <span className="font-semibold text-white">
+                        {pending} imported photo{pending === 1 ? " has" : "s have"} no preview yet,
+                    </span>{" "}
+                    so the website loads the full original for every tile. This makes the same small WebP versions new uploads get
+                    (450 px thumbnail, 2048 px full view) in this browser. Keep this tab open while it runs; the originals are kept.
+                    {result?.failed > 0 && (
+                        <span className="block mt-1 text-amber-200">
+                            {result.failed} photo{result.failed === 1 ? "" : "s"} failed (see the browser console). Run it again to retry them.
+                        </span>
+                    )}
+                </p>
+            </div>
+            <button
+                type="button"
+                disabled={!!progress}
+                onClick={run}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 font-semibold disabled:opacity-50"
+            >
+                {progress && <Loader2 className="w-4 h-4 animate-spin" />}
+                {progress ? `${progress.done + progress.failed} / ${progress.total}` : "Make previews"}
             </button>
         </div>
     );

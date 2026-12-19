@@ -65,6 +65,7 @@ import { deleteEventFiles, uploadMedia as uploadToStorage } from "./media";
  *   embedUrl:    iframe URL for linked videos (YouTube / Bilibili / Google Drive)
  *   width, height (photos, 0 if unknown), name, size, caption
  *   legacy:      true for photos imported from the old /events pages (events/<year>/<event>/…, never deleted here)
+ *   originalUrl: imported photos given previews later (makeMissingPreviews): the original file, kept as it was
  * }
  *
  * eventViews/{yearId}_{eventId}               private (admins read); written only by /api/events/view (one view per item per visit)
@@ -910,6 +911,79 @@ export async function importLegacyEvents() {
             result.photos += media.length;
         }
     }
+    return result;
+}
+
+// ---------- admin: one-time previews for the imported photos ----------
+
+/** Imported photos that still show their original file everywhere (no thumbnail, no WebP). */
+const needsPreview = (m) => m.type === "photo" && m.source === "upload" && !m.thumbnail && (m.url || "").startsWith("/media/events/");
+
+/** How many photos still need previews, over all terms. */
+export function countPhotosWithoutPreview(years = []) {
+    return years.reduce((n, y) => n + y.events.reduce((k, e) => k + e.media.filter(needsPreview).length, 0), 0);
+}
+
+/**
+ * Gives every imported photo the same two WebP files a new upload gets (2048 px full view + 450 px thumbnail),
+ * made in this browser from the original and uploaded into the event's folder. The original file is kept
+ * (originalUrl) and never deleted. Safe to stop and re-run: finished photos are skipped.
+ * onProgress({ done, failed, total }) after each photo. Resolves to { done, failed, total }.
+ */
+export async function makeMissingPreviews(years, { onProgress } = {}) {
+    const jobs = years.flatMap((y) => y.events.flatMap((e) => e.media.filter(needsPreview).map((m) => ({ yearId: y.id, eventId: e.id, m }))));
+    const result = { done: 0, failed: 0, total: jobs.length };
+    const folders = new Map(); // "yearId/eventId" → Promise<eventPath>
+    const folderOf = (yearId, eventId) => {
+        const key = `${yearId}/${eventId}`;
+        if (!folders.has(key)) folders.set(key, eventFolderPath(yearId, eventId));
+        return folders.get(key);
+    };
+
+    await runPool(jobs, UPLOAD_CONCURRENCY, async ({ yearId, eventId, m }) => {
+        const uploaded = [];
+        try {
+            const eventPath = await folderOf(yearId, eventId);
+            const response = await fetch(m.url);
+            if (!response.ok) throw new Error(`could not download ${m.url} (${response.status})`);
+            const original = new File([await response.blob()], m.name || "photo.jpg", {
+                type: response.headers.get("content-type") || "image/jpeg",
+            });
+            const stem = `${fileStem(m.name || "photo")}_${shortId()}`;
+            const full = await toWebp(original, "full", `${stem}.webp`);
+            const thumb = await toWebp(full, "thumb", `${stem}.webp`);
+            const { width, height } = await imageSize(full);
+            const main = await uploadWebp(full, `${STORAGE_FOLDER}/${eventPath}/${stem}.webp`, original);
+            uploaded.push(main.path);
+            const small = await uploadWebp(thumb, `${STORAGE_FOLDER}/${eventPath}/thumbs/${stem}.webp`, original);
+            uploaded.push(small.path);
+            const { applied } = await changeEvent(yearId, eventId, (e) => {
+                // skip it if the photo was deleted or changed meanwhile
+                const current = e.media.find((x) => x.id === m.id);
+                if (!current || current.url !== m.url) return { applied: false, patch: {} };
+                const item = {
+                    ...current,
+                    url: main.url,
+                    storagePath: main.path,
+                    thumbnail: small.url,
+                    thumbPath: small.path,
+                    width,
+                    height,
+                    size: full.size,
+                    originalUrl: m.url,
+                    legacy: false, // the WebP files are this dashboard's: deleting the photo deletes them (not the original)
+                };
+                return { applied: true, patch: { media: e.media.map((x) => (x.id === m.id ? item : x)) } };
+            });
+            if (!applied) await removeFiles(uploaded);
+            result.done++;
+        } catch (err) {
+            console.warn(`Could not make previews for ${m.url}:`, err);
+            if (uploaded.length) await removeFiles(uploaded);
+            result.failed++;
+        }
+        onProgress?.({ ...result });
+    });
     return result;
 }
 
