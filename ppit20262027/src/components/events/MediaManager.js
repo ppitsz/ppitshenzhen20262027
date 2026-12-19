@@ -265,7 +265,7 @@ function Dropzone({ yearId, eventId }) {
                             or <span className="text-purple-300 underline">browse files</span>
                         </p>
                         <p className="text-xs text-gray-500 mt-2">
-                            Photos up to {MAX_PHOTO_MB} MB · MP4, MOV or WebM videos up to {MAX_VIDEO_MB} MB. Longer videos: paste a link on
+                            Photos up to {MAX_PHOTO_MB} MB (saved as WebP, 2048 px) · MP4, MOV or WebM videos up to {MAX_VIDEO_MB} MB. Longer videos: paste a link on
                             the right.
                         </p>
                     </>

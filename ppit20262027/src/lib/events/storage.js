@@ -5,7 +5,8 @@ import { fileStem, uniqueFolderName } from "@/lib/slugify";
 /*
  * Keeps each event's files in its own Storage folder:
  *   events/<yearId>/<Event-Folder>/<name>_<6 chars>.<ext>
- *   events/<yearId>/<Event-Folder>/thumbs/<same name>.jpg   (photo thumbnails and video still frames)
+ *   events/<yearId>/<Event-Folder>/thumbs/<same name>.webp  (photo thumbnails and video still frames; .jpg for older uploads)
+ * Copies keep the original's metadata, including its immutable Cache-Control: the new path is a new URL.
  * The folder comes from the event title as typed ("harmoni party" → "harmoni-party") and is stored on
  * the event as `folder`. Moving = copy, switch the links in Firestore, then delete the old copies,
  * so the website never points at a missing file.
@@ -77,7 +78,7 @@ export async function relocateEvent(yearId, eventId) {
       if (m.storagePath) patch.storagePath = to;
     }
     if (m.thumbPath) {
-      const to = `${dir}/thumbs/${stem}.jpg`;
+      const to = `${dir}/thumbs/${stem}${extOf(m.thumbPath) || ".jpg"}`; // .jpg (older uploads) or .webp
       if (m.thumbPath !== to) {
         moves.push({ from: m.thumbPath, to, mediaId: m.id });
         patch.thumbPath = to;
