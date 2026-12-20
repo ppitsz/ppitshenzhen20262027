@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from "react";
 import {
     collection,
+    deleteDoc,
     doc,
     getDoc,
     getDocs,
@@ -14,9 +15,10 @@ import {
     where,
     writeBatch,
 } from "firebase/firestore";
+import { getStorage, ref as storageRef, uploadBytesResumable } from "firebase/storage";
 import { auth, db } from "../lib/firebase";
 import { EVENTS_BY_YEAR } from "../lib/events";
-import { slugify, uniqueFolderName } from "../lib/slugify";
+import { fileStem, slugify, uniqueFolderName } from "../lib/slugify";
 import { adminFetch } from "./adminApi";
 import { deleteEventFiles, uploadMedia as uploadToStorage } from "./media";
 
@@ -55,34 +57,46 @@ import { deleteEventFiles, uploadMedia as uploadToStorage } from "./media";
  *   type:        "photo" | "video"
  *   source:      "upload" (file in Firebase Storage) | "link" (video link)
  *   provider:    "upload" | "youtube" | "bilibili" | "drive" | "link"
- *   url:         /media/events/<yearId>/<folder>/<file> (photo max 2048 px, or video up to 50 MB) or the pasted link
+ *   url:         /media/events/<yearId>/<folder>/<file> (photo: 2048 px WebP, or video up to 50 MB) or the pasted link
  *   storagePath: events/<yearId>/<folder>/<file>   (files uploaded here; deleted with the item)
  *   thumbnail:   small preview image ("" if unknown); for uploaded videos a still frame
  *   duration:    seconds (uploaded videos, 0 if unknown)
- *   thumbPath:   events/<yearId>/<folder>/thumbs/<file>   (the thumbnail's storage path, if it has its own file)
+ *   thumbPath:   events/<yearId>/<folder>/thumbs/<file>   (the thumbnail's storage path, if it has its own file; 450 px WebP)
  *   embedUrl:    iframe URL for linked videos (YouTube / Bilibili / Google Drive)
  *   width, height (photos, 0 if unknown), name, size, caption
  *   legacy:      true for photos imported from the old /events pages (events/<year>/<event>/…, never deleted here)
+ *   originalUrl: imported photos given previews later (makeMissingPreviews): the original file, kept as it was
  * }
  *
  * eventViews/{yearId}_{eventId}               private (admins read); written only by /api/events/view (one view per item per visit)
  * { yearId, eventId, total: number, media: { [mediaId]: number }, updatedAt }
  *
- * Photos are resized in the browser before upload (2048 px display copy + 640 px thumbnail).
+ * Photos (up to 15 MB as picked) are turned into two WebP files in the browser, in a Web Worker, and uploaded
+ * straight to Firebase Storage (storage.rules: admins only, image/webp only, size-capped):
+ *   full:  2048 px longest edge, quality 0.85 (~400–800 KB, at most 1.5 MB), shown in the lightbox
+ *   thumb:  450 px longest edge, quality 0.72 (~30–60 KB, at most 150 KB), shown in grids
+ * Both are stored with Cache-Control "public, max-age=31536000, immutable": a file's name never gets reused
+ * (renaming an event moves its files to new paths), so browsers and the CDN can keep them for a year.
  * Full-resolution photos belong in the event's download links (Drive / OneDrive).
- * Videos up to 50 MB are uploaded as they are; longer ones are added as YouTube / Bilibili / Drive links.
+ * Videos up to 50 MB go through the server upload as they are; longer ones are added as YouTube / Bilibili / Drive links.
  */
 
 export const YEARS_COLLECTION = "eventYears";
 export const VIEWS_COLLECTION = "eventViews";
 const STORAGE_FOLDER = "events";
 
-export const MAX_PHOTO_MB = 20;
+export const MAX_PHOTO_MB = 15;
 export const MAX_VIDEO_MB = 50;
 export const VIDEO_TYPES = ["video/mp4", "video/quicktime", "video/webm"];
-const DISPLAY_EDGE = 2048;
-const THUMB_EDGE = 640;
 const UPLOAD_CONCURRENCY = 3;
+
+// Keep in step with storage.rules (1.5 MB full / 150 KB thumb). maxSizeMB is the compressor's target, a little under the cap.
+const PHOTO_VARIANTS = {
+    full: { maxWidthOrHeight: 2048, initialQuality: 0.85, maxSizeMB: 1.4, limit: 1.5 * 1024 * 1024 },
+    thumb: { maxWidthOrHeight: 450, initialQuality: 0.72, maxSizeMB: 0.14, limit: 150 * 1024 },
+};
+const MEDIA_SCHEMA = "ppitsz-website-media-v1"; // the /media route only serves files that carry it
+const IMMUTABLE = "public, max-age=31536000, immutable";
 
 // ---------- helpers ----------
 
@@ -211,7 +225,6 @@ export function yearStats(year) {
 const yearRef = (yearId) => doc(db, YEARS_COLLECTION, yearId);
 const eventsCol = (yearId) => collection(db, YEARS_COLLECTION, yearId, "events");
 const eventRef = (yearId, eventId) => doc(db, YEARS_COLLECTION, yearId, "events", eventId);
-const viewsRef = (yearId, eventId) => doc(db, VIEWS_COLLECTION, `${yearId}_${eventId}`);
 
 function normalizeYear(id, data) {
     const startYear = Number(data.startYear) || 2000 + Number(id.slice(0, 2));
@@ -403,13 +416,21 @@ export async function deleteYear(yearId) {
     const snap = await getDocs(eventsCol(yearId));
     const paths = snap.docs.flatMap((d) => storagePaths(d.data().media));
     const batch = writeBatch(db);
-    snap.docs.forEach((d) => {
-        batch.delete(d.ref);
-        batch.delete(viewsRef(yearId, d.id));
-    });
+    snap.docs.forEach((d) => batch.delete(d.ref));
     batch.delete(yearRef(yearId));
     await batch.commit();
+    await removeViews({ yearId });
     await removeFiles(paths);
+}
+
+// View counts are server-only in the Firestore rules, so the admin API removes them.
+// Like files, a failed clean-up only leaves an unused counter behind.
+async function removeViews(body) {
+    try {
+        await storageRequest({ action: "deleteViews", ...body });
+    } catch (err) {
+        console.warn("Could not delete event view counts:", err);
+    }
 }
 
 // ---------- admin: events ----------
@@ -496,10 +517,8 @@ async function eventFolderPath(yearId, eventId) {
 export async function deleteEvent(yearId, eventId) {
     const snap = await getDoc(eventRef(yearId, eventId));
     if (!snap.exists()) return;
-    const batch = writeBatch(db);
-    batch.delete(snap.ref);
-    batch.delete(viewsRef(yearId, eventId));
-    await batch.commit();
+    await deleteDoc(snap.ref);
+    await removeViews({ yearId, eventId });
     await removeFiles(storagePaths(snap.data().media));
 }
 
@@ -530,52 +549,82 @@ function changeEvent(yearId, eventId, fn) {
     });
 }
 
-const SERVER_IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp", "image/avif"];
+const NO_WEBP = "this browser can't save WebP images (Safari can't). Upload photos from Chrome, Edge or Firefox";
 
-function renderJpeg(bitmap, maxEdge, quality, name) {
-    const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
-    const width = Math.max(1, Math.round(bitmap.width * scale));
-    const height = Math.max(1, Math.round(bitmap.height * scale));
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "#fff"; // transparent PNGs get a white background instead of black
-    ctx.fillRect(0, 0, width, height);
-    ctx.drawImage(bitmap, 0, 0, width, height);
-    return new Promise((resolve, reject) =>
-        canvas.toBlob(
-            (blob) => (blob ? resolve({ file: new File([blob], name, { type: "image/jpeg" }), width, height }) : reject(new Error("could not process the image"))),
-            "image/jpeg",
-            quality
-        )
-    );
+let compressorPromise = null;
+/** browser-image-compression, loaded on first use; its Web Worker script is served from this site (jsDelivr is unreliable in China). */
+function compressor() {
+    compressorPromise ||= import("browser-image-compression").then((m) => m.default);
+    return compressorPromise;
 }
 
-/** A 2048 px display copy and a 640 px thumbnail. GIFs (animation) and images the browser can't decode are sent as they are. */
-async function preparePhoto(file) {
-    const stem = file.name.replace(/\.[^.]+$/, "") || "photo";
-    let bitmap = null;
-    if (file.type !== "image/gif") {
-        try {
-            bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-        } catch {
-            bitmap = null;
-        }
-    }
-    if (!bitmap) {
-        if (!SERVER_IMAGE_TYPES.includes(file.type)) {
-            throw new Error("this image format can't be read here (for HEIC photos, export them as JPEG first)");
-        }
-        return { display: file, thumb: null, width: 0, height: 0 };
-    }
+/** One WebP variant ("full" or "thumb") of a photo, made in a Web Worker so the page stays responsive. */
+async function toWebp(source, variant, name, onProgress) {
+    const { limit, ...options } = PHOTO_VARIANTS[variant];
+    const imageCompression = await compressor();
+    let out;
     try {
-        const display = await renderJpeg(bitmap, DISPLAY_EDGE, 0.85, `${stem}.jpg`);
-        const thumb = await renderJpeg(bitmap, THUMB_EDGE, 0.78, `${stem}-thumb.jpg`);
-        return { display: display.file, thumb: thumb.file, width: display.width, height: display.height };
-    } finally {
-        bitmap.close();
+        out = await imageCompression(source, {
+            ...options,
+            fileType: "image/webp",
+            useWebWorker: true,
+            libURL: new URL("/vendor/browser-image-compression.js", window.location.origin).href,
+            onProgress: (p) => onProgress?.(p / 100),
+        });
+    } catch {
+        throw new Error("this image can't be read here (for HEIC photos, export them as JPEG first)");
     }
+    if (out.type !== "image/webp") throw new Error(NO_WEBP);
+    if (out.size > limit) throw new Error("this photo couldn't be compressed enough; try a smaller one");
+    return new File([out], name, { type: "image/webp" });
+}
+
+/** Pixel size of a picture, or zeros if the browser can't tell. */
+async function imageSize(blob) {
+    try {
+        const bitmap = await createImageBitmap(blob);
+        const size = { width: bitmap.width, height: bitmap.height };
+        bitmap.close();
+        return size;
+    } catch {
+        return { width: 0, height: 0 };
+    }
+}
+
+const SHORT_ID_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789";
+/** 6 random lowercase letters/digits, like the server's file names (…_k3x9qa.webp). */
+const shortId = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => SHORT_ID_CHARS[b % 36]).join("");
+const mediaUrl = (path) => "/media/" + path.split("/").map(encodeURIComponent).join("/");
+
+/**
+ * Uploads a WebP straight from the browser to Firebase Storage (storage.rules check admin, type, size and path).
+ * It carries the same metadata as server uploads, so the /media route serves it.
+ */
+function uploadWebp(file, path, original, onProgress) {
+    return new Promise((resolve, reject) => {
+        const task = uploadBytesResumable(storageRef(getStorage(auth.app), path), file, {
+            contentType: "image/webp",
+            cacheControl: IMMUTABLE,
+            customMetadata: {
+                schema: MEDIA_SCHEMA,
+                uid: auth.currentUser?.uid || "",
+                original: Array.from(original.name || "file").slice(0, 180).join(""),
+                originalType: original.type || "image/webp",
+                id: crypto.randomUUID(),
+            },
+        });
+        task.on(
+            "state_changed",
+            (s) => onProgress?.(s.totalBytes ? s.bytesTransferred / s.totalBytes : 0),
+            (err) =>
+                reject(
+                    err?.code === "storage/unauthorized"
+                        ? new Error("Storage refused the file (admins only, WebP within the size limits)")
+                        : err
+                ),
+            () => resolve({ path, url: mediaUrl(path) })
+        );
+    });
 }
 
 async function runPool(items, limit, worker) {
@@ -590,10 +639,10 @@ async function runPool(items, limit, worker) {
 }
 
 /**
- * A still frame (~1 s in, or 10% for very short clips) as a JPEG, plus the duration.
+ * A still frame (~1 s in, or 10% for very short clips) as a 450 px WebP thumbnail, plus the duration.
  * Resolves to null if this browser can't play the video.
  */
-function videoPoster(file, maxWidth = 640) {
+function videoPoster(file, maxEdge = PHOTO_VARIANTS.thumb.maxWidthOrHeight) {
     return new Promise((resolve) => {
         const src = URL.createObjectURL(file);
         const video = document.createElement("video");
@@ -617,7 +666,7 @@ function videoPoster(file, maxWidth = 640) {
         };
         video.onseeked = () => {
             if (!video.videoWidth) return done(null); // audio only, or a codec without a picture
-            const scale = Math.min(1, maxWidth / video.videoWidth);
+            const scale = Math.min(1, maxEdge / Math.max(video.videoWidth, video.videoHeight));
             const canvas = document.createElement("canvas");
             canvas.width = Math.round(video.videoWidth * scale);
             canvas.height = Math.round(video.videoHeight * scale);
@@ -629,15 +678,16 @@ function videoPoster(file, maxWidth = 640) {
                         done(
                             blob
                                 ? {
-                                      poster: new File([blob], `${stem}-poster.jpg`, { type: "image/jpeg" }),
+                                      // blob.type is image/png where the browser can't encode WebP; uploadVideo checks it
+                                      poster: new File([blob], `${stem}-poster.webp`, { type: blob.type }),
                                       duration: Number.isFinite(video.duration) ? video.duration : 0,
                                       width: video.videoWidth,
                                       height: video.videoHeight,
                                   }
                                 : null
                         ),
-                    "image/jpeg",
-                    0.8
+                    "image/webp",
+                    PHOTO_VARIANTS.thumb.initialQuality
                 );
             } catch {
                 done(null);
@@ -649,28 +699,29 @@ function videoPoster(file, maxWidth = 640) {
 
 const stemOfPath = (path) => path.split("/").pop().replace(/\.[^.]+$/, "");
 
+/** Photo → full (2048 px) + thumb (450 px) WebP, both uploaded straight to Storage. */
 async function uploadPhoto(file, eventPath, progress) {
     const uploaded = [];
     try {
-        const { display, thumb, width, height } = await preparePhoto(file);
-        progress(10);
-        const main = await uploadToStorage(display, STORAGE_FOLDER, { eventPath, onProgress: (f) => progress(10 + f * (thumb ? 70 : 85)) });
+        const stem = `${fileStem(file.name)}_${shortId()}`;
+        const full = await toWebp(file, "full", `${stem}.webp`, (f) => progress(3 + f * 32));
+        const thumb = await toWebp(full, "thumb", `${stem}.webp`, (f) => progress(35 + f * 5));
+        const { width, height } = await imageSize(full);
+        const main = await uploadWebp(full, `${STORAGE_FOLDER}/${eventPath}/${stem}.webp`, file, (f) => progress(40 + f * 50));
         uploaded.push(main.path);
-        const small = thumb
-            ? await uploadToStorage(thumb, STORAGE_FOLDER, { eventPath, thumbOf: stemOfPath(main.path), onProgress: (f) => progress(80 + f * 15) })
-            : null;
-        if (small) uploaded.push(small.path);
+        const small = await uploadWebp(thumb, `${STORAGE_FOLDER}/${eventPath}/thumbs/${stem}.webp`, file, (f) => progress(90 + f * 8));
+        uploaded.push(small.path);
         return {
             uploaded,
             item: {
                 type: "photo",
                 url: main.url,
                 storagePath: main.path,
-                thumbnail: small?.url || "",
-                thumbPath: small?.path || "",
+                thumbnail: small.url,
+                thumbPath: small.path,
                 width,
                 height,
-                size: display.size,
+                size: full.size,
             },
         };
     } catch (err) {
@@ -686,14 +737,13 @@ async function uploadVideo(file, eventPath, progress) {
         if (!frame) {
             throw new Error("this browser can't play this video. Convert it to MP4 (H.264) or paste a YouTube, Bilibili or Drive link instead");
         }
+        if (frame.poster.type !== "image/webp") throw new Error(NO_WEBP);
         progress(5);
         const main = await uploadToStorage(file, STORAGE_FOLDER, { eventPath, onProgress: (f) => progress(5 + f * 88) });
         uploaded.push(main.path);
-        const poster = await uploadToStorage(frame.poster, STORAGE_FOLDER, {
-            eventPath,
-            thumbOf: stemOfPath(main.path),
-            onProgress: (f) => progress(93 + f * 5),
-        });
+        const poster = await uploadWebp(frame.poster, `${STORAGE_FOLDER}/${eventPath}/thumbs/${stemOfPath(main.path)}.webp`, file, (f) =>
+            progress(93 + f * 5)
+        );
         uploaded.push(poster.path);
         return {
             uploaded,
@@ -861,6 +911,79 @@ export async function importLegacyEvents() {
             result.photos += media.length;
         }
     }
+    return result;
+}
+
+// ---------- admin: one-time previews for the imported photos ----------
+
+/** Imported photos that still show their original file everywhere (no thumbnail, no WebP). */
+const needsPreview = (m) => m.type === "photo" && m.source === "upload" && !m.thumbnail && (m.url || "").startsWith("/media/events/");
+
+/** How many photos still need previews, over all terms. */
+export function countPhotosWithoutPreview(years = []) {
+    return years.reduce((n, y) => n + y.events.reduce((k, e) => k + e.media.filter(needsPreview).length, 0), 0);
+}
+
+/**
+ * Gives every imported photo the same two WebP files a new upload gets (2048 px full view + 450 px thumbnail),
+ * made in this browser from the original and uploaded into the event's folder. The original file is kept
+ * (originalUrl) and never deleted. Safe to stop and re-run: finished photos are skipped.
+ * onProgress({ done, failed, total }) after each photo. Resolves to { done, failed, total }.
+ */
+export async function makeMissingPreviews(years, { onProgress } = {}) {
+    const jobs = years.flatMap((y) => y.events.flatMap((e) => e.media.filter(needsPreview).map((m) => ({ yearId: y.id, eventId: e.id, m }))));
+    const result = { done: 0, failed: 0, total: jobs.length };
+    const folders = new Map(); // "yearId/eventId" → Promise<eventPath>
+    const folderOf = (yearId, eventId) => {
+        const key = `${yearId}/${eventId}`;
+        if (!folders.has(key)) folders.set(key, eventFolderPath(yearId, eventId));
+        return folders.get(key);
+    };
+
+    await runPool(jobs, UPLOAD_CONCURRENCY, async ({ yearId, eventId, m }) => {
+        const uploaded = [];
+        try {
+            const eventPath = await folderOf(yearId, eventId);
+            const response = await fetch(m.url);
+            if (!response.ok) throw new Error(`could not download ${m.url} (${response.status})`);
+            const original = new File([await response.blob()], m.name || "photo.jpg", {
+                type: response.headers.get("content-type") || "image/jpeg",
+            });
+            const stem = `${fileStem(m.name || "photo")}_${shortId()}`;
+            const full = await toWebp(original, "full", `${stem}.webp`);
+            const thumb = await toWebp(full, "thumb", `${stem}.webp`);
+            const { width, height } = await imageSize(full);
+            const main = await uploadWebp(full, `${STORAGE_FOLDER}/${eventPath}/${stem}.webp`, original);
+            uploaded.push(main.path);
+            const small = await uploadWebp(thumb, `${STORAGE_FOLDER}/${eventPath}/thumbs/${stem}.webp`, original);
+            uploaded.push(small.path);
+            const { applied } = await changeEvent(yearId, eventId, (e) => {
+                // skip it if the photo was deleted or changed meanwhile
+                const current = e.media.find((x) => x.id === m.id);
+                if (!current || current.url !== m.url) return { applied: false, patch: {} };
+                const item = {
+                    ...current,
+                    url: main.url,
+                    storagePath: main.path,
+                    thumbnail: small.url,
+                    thumbPath: small.path,
+                    width,
+                    height,
+                    size: full.size,
+                    originalUrl: m.url,
+                    legacy: false, // the WebP files are this dashboard's: deleting the photo deletes them (not the original)
+                };
+                return { applied: true, patch: { media: e.media.map((x) => (x.id === m.id ? item : x)) } };
+            });
+            if (!applied) await removeFiles(uploaded);
+            result.done++;
+        } catch (err) {
+            console.warn(`Could not make previews for ${m.url}:`, err);
+            if (uploaded.length) await removeFiles(uploaded);
+            result.failed++;
+        }
+        onProgress?.({ ...result });
+    });
     return result;
 }
 

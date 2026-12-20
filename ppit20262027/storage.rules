@@ -1,0 +1,51 @@
+rules_version = '2';
+
+// PPITSZ website Storage rules (bucket ppitsz.firebasestorage.app). Deploy: firebase deploy --only storage
+//
+// The website's server uses the Admin SDK, which ignores these rules: server uploads (forms, recruitment,
+// news, email, event videos), the /media/... route and deletes keep working as before.
+// Browsers may do one thing only: an admin creating an Events dashboard photo, as WebP within the size caps
+// (see PHOTO_VARIANTS in src/services/events.js). Nothing can be read, changed or deleted from the browser.
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Same admin flag as the control panel and the server (users/{uid}.admin). Needs cross-service rules:
+    // the first deploy asks to let Storage read Firestore.
+    function isAdmin() {
+      return request.auth != null &&
+        firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.get('admin', false) == true;
+    }
+
+    // events/<yearId>/<Event-Folder>/…  (like EVENT_PATH in src/lib/media/server.js)
+    function eventFolder(year, folder) {
+      return year.matches('[0-9]{4}') && folder.matches('[A-Za-z0-9][A-Za-z0-9_-]{0,79}');
+    }
+
+    // <name>_<6 chars>.webp
+    function webpName(file) {
+      return file.matches('[A-Za-z0-9_-]{1,120}[.]webp');
+    }
+
+    // A WebP of at most maxBytes, with the metadata the /media route needs, and nothing else in it
+    // (so it can't pass itself off as a photo migrated from Cloudinary).
+    function webp(maxBytes) {
+      return request.resource.contentType == 'image/webp'
+        && request.resource.size > 0
+        && request.resource.size <= maxBytes
+        && request.resource.metadata.schema == 'ppitsz-website-media-v1'
+        && request.resource.metadata.uid == request.auth.uid
+        && request.resource.metadata.keys().hasOnly(['schema', 'uid', 'original', 'originalType', 'id']);
+    }
+
+    // full-view photo: 2048 px, at most 1.5 MB
+    match /events/{year}/{folder}/{file} {
+      allow create: if isAdmin() && eventFolder(year, folder) && webpName(file) && webp(1572864);
+    }
+
+    // grid thumbnail / video still frame: 450 px, at most 150 KB
+    match /events/{year}/{folder}/thumbs/{file} {
+      allow create: if isAdmin() && eventFolder(year, folder) && webpName(file) && webp(153600);
+    }
+
+    // Everything else: no browser access.
+  }
+}

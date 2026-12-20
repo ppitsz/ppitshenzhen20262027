@@ -14,10 +14,11 @@ const POLICIES = {
   FormImages: { limit: 10 * MiB, image: true, public: true, admin: true },
   oprec_documents: { limit: 5 * MiB, pdf: true },
   news: { limit: 10 * MiB, image: true, public: true, admin: true },
-  // Events dashboard photos (events/<file>). The migrated galleries live deeper, in events/<year>/<event>/<file>.
   // Events dashboard: events/<yearId>/<Event-Folder>/<file> and …/thumbs/<file> (old uploads: events/<file>).
-  // Photos up to 20 MB, videos (MP4/MOV/WebM) up to 50 MB; longer videos go on YouTube/Bilibili/Drive as links.
-  events: { limit: 50 * MiB, imageLimit: 20 * MiB, image: true, video: true, public: true, admin: true },
+  // The migrated galleries live there too (events/<year>/<event>/<file>).
+  // Photos and video still frames are WebP made in the browser and uploaded straight to Storage (storage.rules),
+  // so this server upload now only takes videos (MP4/MOV/WebM, up to 50 MB); longer videos go on YouTube/Bilibili/Drive as links.
+  events: { limit: 50 * MiB, imageLimit: 15 * MiB, image: true, video: true, public: true, admin: true },
   "email-attachments": { limit: 5 * MiB, admin: true },
   "email-signatures": { limit: 10 * MiB, image: true, public: true, admin: true },
 };

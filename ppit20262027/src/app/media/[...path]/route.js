@@ -65,9 +65,14 @@ async function serve(request, context, head = false) {
     const name = info.metadata.original || path.at(-1);
     const quotedName = encodeURIComponent(name).replace(/['()*]/g, (char) => "%" + char.charCodeAt(0).toString(16));
     const etag = `"gcs-${info.generation}"`;
+    // Files stored as immutable (Events dashboard WebP photos) never change at their path: browsers and the
+    // Vercel CDN keep them for a year (s-maxage is for the CDN). Other public files stay at one hour.
+    const immutable = policy.public && !legacy && /\bimmutable\b/.test(info.cacheControl || "");
     const headers = {
       "Accept-Ranges": "bytes",
-      "Cache-Control": policy.public && !legacy ? "public, max-age=3600" : "private, no-store",
+      "Cache-Control": immutable
+        ? "public, max-age=31536000, s-maxage=31536000, immutable"
+        : policy.public && !legacy ? "public, max-age=3600" : "private, no-store",
       "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${quotedName}`,
       "Content-Security-Policy": "default-src 'none'; sandbox",
       "Content-Type": type,

@@ -3,6 +3,7 @@
 /* eslint-disable @next/next/no-img-element */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import Image from "next/image";
 import {
     ArrowLeft, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Download, ExternalLink, Film, Images, MapPin, Maximize, Play, X,
 } from "lucide-react";
@@ -145,7 +146,7 @@ function EventGrid({ events, onOpen }) {
                     >
                         <div className="relative aspect-[4/3] bg-gradient-to-br from-[#7E0C0E] to-[#3d0506] overflow-hidden">
                             {cover ? (
-                                <img src={cover} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover group-hover:scale-105 transition duration-500" />
+                                <Image src={cover} alt="" fill unoptimized sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw" className="object-cover group-hover:scale-105 transition duration-500" />
                             ) : (
                                 <Images className="w-12 h-12 text-white/20 absolute inset-0 m-auto" />
                             )}
@@ -306,7 +307,7 @@ function Tile({ m, onOpen }) {
             aria-label={m.caption || (isVideo ? "Play video" : "Open photo")}
         >
             {thumb && (
-                <img src={thumb} alt={m.caption || ""} loading="lazy" decoding="async" className="w-full h-full object-cover group-hover:scale-[1.03] transition duration-300" />
+                <Image src={thumb} alt={m.caption || ""} fill unoptimized sizes="(min-width: 1024px) 25vw, 50vw" className="object-cover group-hover:scale-[1.03] transition duration-300" />
             )}
             {isVideo && (
                 <>
