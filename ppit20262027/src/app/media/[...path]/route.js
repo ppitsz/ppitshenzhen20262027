@@ -5,6 +5,10 @@ import { adminDb, HttpError, requireUser } from "@/lib/tickets/server";
 
 export const runtime = "nodejs";
 
+// Videos are sent in pieces of at most 4 MB: each response stays short on slow connections,
+// and the player asks for the next piece by itself.
+const VIDEO_PIECE = 4 * 1024 * 1024;
+
 function byteRange(header, size) {
   if (!header) return null;
   const match = /^bytes=(\d*)-(\d*)$/.exec(header);
@@ -61,9 +65,14 @@ async function serve(request, context, head = false) {
     const name = info.metadata.original || path.at(-1);
     const quotedName = encodeURIComponent(name).replace(/['()*]/g, (char) => "%" + char.charCodeAt(0).toString(16));
     const etag = `"gcs-${info.generation}"`;
+    // Files stored as immutable (Events dashboard WebP photos) never change at their path: browsers and the
+    // Vercel CDN keep them for a year (s-maxage is for the CDN). Other public files stay at one hour.
+    const immutable = policy.public && !legacy && /\bimmutable\b/.test(info.cacheControl || "");
     const headers = {
       "Accept-Ranges": "bytes",
-      "Cache-Control": policy.public && !legacy ? "public, max-age=3600" : "private, no-store",
+      "Cache-Control": immutable
+        ? "public, max-age=31536000, s-maxage=31536000, immutable"
+        : policy.public && !legacy ? "public, max-age=3600" : "private, no-store",
       "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${quotedName}`,
       "Content-Security-Policy": "default-src 'none'; sandbox",
       "Content-Type": type,
@@ -76,6 +85,7 @@ async function serve(request, context, head = false) {
     if (range === false) {
       return new Response(null, { status: 416, headers: { ...headers, "Content-Range": `bytes */${size}` } });
     }
+    if (range && type.startsWith("video/")) range.end = Math.min(range.end, range.start + VIDEO_PIECE - 1);
     if (range) {
       headers["Content-Range"] = `bytes ${range.start}-${range.end}/${size}`;
     }

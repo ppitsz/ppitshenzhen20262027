@@ -15,9 +15,10 @@ async function uploadRequest(options) {
   return data;
 }
 
-async function uploadFile(file, metadata) {
+async function uploadFile(file, metadata, onProgress) {
   const { token } = await uploadRequest({ method: "POST", body: metadata });
   let offset = 0;
+  onProgress?.(0);
   while (offset < file.size) {
     const end = Math.min(offset + CHUNK_SIZE, file.size);
     const options = {
@@ -35,13 +36,22 @@ async function uploadFile(file, metadata) {
         await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
       }
     }
-    if (result.path && result.url && result.nextOffset === file.size) return result;
+    if (result.path && result.url && result.nextOffset === file.size) {
+      onProgress?.(1);
+      return result;
+    }
     if (result.nextOffset !== end || end === file.size) throw new Error("Storage did not finish the upload.");
     offset = end;
+    onProgress?.(offset / file.size);
   }
 }
 
-export async function uploadMedia(file, folder, { formId, fileType } = {}) {
+/*
+ * onProgress(fraction 0–1) is optional. Resolves to { path, url }: save both where the file may be deleted later.
+ * Folder "events" needs eventPath ("2627/harmoni-party"); thumbOf (name of the main file without extension)
+ * puts the file in that event's thumbs/ folder under the same name.
+ */
+export async function uploadMedia(file, folder, { formId, fileType, eventPath, thumbOf, onProgress } = {}) {
   if (!(file instanceof Blob) || !file.size) throw new Error("Choose a non-empty file.");
   const metadata = new FormData();
   metadata.set("folder", folder);
@@ -51,11 +61,27 @@ export async function uploadMedia(file, folder, { formId, fileType } = {}) {
   metadata.set("sample", file.slice(0, 1024));
   if (formId) metadata.set("formId", formId);
   if (fileType) metadata.set("fileType", fileType);
+  if (eventPath) metadata.set("eventPath", eventPath);
+  if (thumbOf) metadata.set("thumbOf", thumbOf);
   try {
-    return await uploadFile(file, metadata);
+    return await uploadFile(file, metadata, onProgress);
   } catch (error) {
     if (error.status !== 409 && error.status !== 410) throw error;
-    return uploadFile(file, metadata);
+    return uploadFile(file, metadata, onProgress);
+  }
+}
+
+/* Removes Events dashboard uploads (paths like "events/<file>") from Storage. */
+export async function deleteEventFiles(paths) {
+  if (!paths.length) return;
+  const response = await adminFetch("/api/media/delete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ paths }),
+  });
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || "Could not delete the files from storage.");
   }
 }
 
