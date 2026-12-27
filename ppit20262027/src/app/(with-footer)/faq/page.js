@@ -23,7 +23,7 @@ export default function Faq() {
 			id: 2,
 			category: "General",
 			question: "Who is the leader of PPITSZ in this period?",
-			answer: "Calvin Tiorence, is the leader of PPITSZ in this period (as of 2025/2026).",
+			answer: "Dylan Surja, is the leader of PPITSZ in this period (as of 2026/2027).",
 			svg: "/General.svg",
 		},
 		{
