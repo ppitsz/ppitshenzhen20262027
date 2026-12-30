@@ -26,7 +26,7 @@ export default function Home() {
         },
         {
             name: "The Chinese University of Hong Kong, Shenzhen",
-            ranking: "#19 QS World Rankings 2027",
+            ranking: "#18 QS World Rankings 2027",
             color: "#FFC917"
         },
         {
